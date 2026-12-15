@@ -1,6 +1,7 @@
 package edu.ucsf.rbvi.clusterMaker2.internal.algorithms.attributeClusterers.hopach;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.attributeClusterers.Clusters;
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.attributeClusterers.hopach.types.Hopachable;
@@ -111,6 +112,8 @@ public class Hopach {
 		int level = 0;
 		while (true) {
 			split = collapse(level);
+			// the next level starts from the collapsed clusters
+			splits.set(level, split);
 	
 			// store optimal split
 			if (split.getCost() < optSplit.getCost()) {
@@ -239,18 +242,18 @@ public class Hopach {
 		
 		// flattened array of all cluster index for each partition
 		int[] clusterIndex = new int[partitioner.size()];
-		// j indexes the first element of each cluster (global index)
-		int j = 0;
 		// running total number of partitions
 		int k = 0;
 		// cost of each subsplit
 		double[] costs = new double[nClusters];
+		// medoid of each new cluster (global index)
+		ArrayList<Integer> medoids = new ArrayList<Integer>();
 		
 		// Attempt to split each partition
 		for (int i = 0; i < nClusters; ++i) {
 			
 			// neighbour is on the right unless current partition is the last partition
-			boolean rightNeighbour = j < nClusters - 1;
+			boolean rightNeighbour = i < nClusters - 1;
 			
 			int[] partition = partitions[i];
 			if (partition.length == 0) {
@@ -282,7 +285,7 @@ public class Hopach {
 					// average distance across elements of sub-cluster
 					double d = 0.0;
 					for (int jj = 0; jj < subpartitions[c].length; ++jj) {
-						d += segregations[ subpartitions[c][jj] + j ][neighbourIndex];
+						d += segregations[ partition[ subpartitions[c][jj] ] ][neighbourIndex];
 					}
 					separations[c] = d / subpartitions[c].length;
 				}
@@ -299,14 +302,19 @@ public class Hopach {
 			for (int jj = 0; jj < sub.size(); ++jj) {
 				clusterIndex[ partition[jj] ] = subsplit.getClusterIndex(jj) + k;
 			}
-			j += sub.size();
+			// the new medoids (subsplit uses the local index)
+			for (int c = 0; c < subk; ++c)
+				medoids.add(subk == 1 ? prevSplit.getClusterLabel(i) : partition[ subsplit.getClusterLabel(c) ]);
 			k += subk;
 			
 		}
 		
 		// store results for new level
-		Clusters newSplit = new Clusters(clusterIndex, k, psummarizer.summarize(costs));
-		// NB  now the orderedLabels store trivial labels...
+		Clusters newSplit = new Clusters(clusterIndex, k, summarizeCosts(costs));
+		// the labels have to be the medoids, because they are used to find the nearest clusters
+		for (int c = 0; c < k; ++c) {
+			newSplit.getClusterLabels()[c] = medoids.get(c);
+		}
 		this.split = newSplit;
 		this.splits.set(level, newSplit);
 		
@@ -319,6 +327,14 @@ public class Hopach {
 		return splitIsFinal(newSplit);
 	}
 	
+	/**
+	 * Summarize the costs of the clusters that have one.  It's infinite if the cluster is too small to split.
+	 */
+	private double summarizeCosts(double[] costs) {
+		double[] finite = Arrays.stream(costs).filter(cost -> !Double.isInfinite(cost)).toArray();
+		return finite.length == 0 ? Double.POSITIVE_INFINITY : psummarizer.summarize(finite);
+	}
+
 	void sortSplit(Clusters split, double[] segregationsFromNeighbour, boolean rightNeighbour) {
 		int[] order;
 		if (rightNeighbour) {
@@ -456,7 +472,7 @@ public class Hopach {
 				// start next column
 				++jj;
 				// jump to element below diagonal
-				ii = jj - 1;
+				ii = jj + 1;
 			}
 		}
 		

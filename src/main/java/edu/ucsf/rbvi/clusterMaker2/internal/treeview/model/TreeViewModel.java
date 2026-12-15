@@ -326,6 +326,10 @@ public class TreeViewModel extends TVModel {
 		return assymetric;
 	}
 
+	public CyNetwork getNetwork() {
+		return network;
+	}
+
 	public ClusterManager getClusterManager() {
 		return clusterManager;
 	}

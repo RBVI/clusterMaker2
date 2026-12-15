@@ -36,14 +36,7 @@ class TSNEREMOTE(BaseAlgorithm):
         init = args['init'].lower() # We're picky about the case for this
         data = args['json_data']
 
-        df = utils.get_matrix(data)
-        columns = df.columns.to_list()
-        row_labels = df.index.to_list()
-
-        # We need to drop any NaNs
-        df = df.dropna()
-
-        data = df.values
+        row_labels, data = utils.get_features(data)
         try:
           tsne = TSNE(n_components=2, perplexity=perplexity,early_exaggeration=early_ex, learning_rate=learning_rate,
                       metric=metric, init=init, n_jobs=10)

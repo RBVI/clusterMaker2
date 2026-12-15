@@ -93,7 +93,7 @@ public class RunKMedoidCluster extends AbstractKClusterAlgorithm {
 					                                     matrix.getDistanceMatrix(metric).toArray(), clusterID);
 		} else {
 			chooseRandomElementsAsCenters(matrix.nRows(), nClusters, clusterID);
-			centers = calculateCenters(nClusters, matrix, metric, clusterID);
+			centers = calculateCenters(nClusters, distances, clusterID);
 		}
 		int[] oldCenters = null;
 		// outputCenters(centers);
@@ -103,7 +103,7 @@ public class RunKMedoidCluster extends AbstractKClusterAlgorithm {
 			oldCenters = centers;
 			// outputClusterId(clusterID);
 			assignPointsToClosestCenter(oldCenters, distances, clusterID);
-			centers = calculateCenters(nClusters, matrix, metric, clusterID);
+			centers = calculateCenters(nClusters, distances, clusterID);
 			// outputCenters(centers);
 
 			if (iteration++ >= nIterations) break;
@@ -135,27 +135,29 @@ public class RunKMedoidCluster extends AbstractKClusterAlgorithm {
 		}
 	} 
 
-	private int[] calculateCenters(int nClusters, CyMatrix matrix, DistanceMetric metric, int[] clusterId) {
+	private int[] calculateCenters(int nClusters, double[][] distances, int[] clusterId) {
 		int[] newCenters = new int[nClusters];
-		// For each cluster, find the closest row
-		for (int cluster = 0; cluster < nClusters; cluster++) {
-			// newCenters[cluster] = findMedoid(matrix, cData, cluster, clusterId);
-			newCenters[cluster] = findMedoid(matrix, cluster, clusterId);
-		}
+		for (int cluster = 0; cluster < nClusters; cluster++)
+			newCenters[cluster] = findMedoid(distances, cluster, clusterId);
 		return newCenters;
 	}
 
-	private int findMedoid(CyMatrix matrix, int cluster, int[] clusterid) {
-		double minDistance = Double.MAX_VALUE;
+	/**
+	 * The medoid is the member of the cluster with the smallest total distance to the other members
+	 */
+	private int findMedoid(double[][] distances, int cluster, int[] clusterId) {
+		double minDistance = Double.POSITIVE_INFINITY;
 		int medoid = -1;
-		// System.out.println("Looking for cluster "+cluster);
-		for (int row = 0; row < matrix.nRows(); row++) {
-			if (clusterid[row] == cluster) {
-				double distance = metric.getMetric(matrix, matrix, row, cluster);
-				if (distance < minDistance) {
-					medoid = row;
-					minDistance = distance;
-				}
+		for (int row = 0; row < distances.length; row++) {
+			if (clusterId[row] != cluster) continue;
+			double distance = 0;
+			for (int other = 0; other < distances.length; other++)
+				if (clusterId[other] == cluster)
+					distance += distances[row][other];
+			// The distance may be missing, but we always need to have a medoid
+			if (medoid < 0 || distance < minDistance) {
+				medoid = row;
+				minDistance = Double.isNaN(distance) ? Double.POSITIVE_INFINITY : distance;
 			}
 		}
 		return medoid;

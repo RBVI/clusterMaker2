@@ -2,13 +2,11 @@
 DBScan cluster algorithm
 """
 
-import numpy as np
 import falcon
 import api.utils as utils
 from .base_algorithm import BaseAlgorithm
 from sklearn.preprocessing import StandardScaler
 from sklearn.cluster import DBSCAN
-from scipy.sparse import csgraph
 
 class DBScan(BaseAlgorithm):
 
@@ -23,6 +21,7 @@ class DBScan(BaseAlgorithm):
         args['algorithm'] = utils.get_param_as_string(req, 'algorithm', 'auto')
         args['leaf_size'] = utils.get_param_as_int(req, 'leaf_size', 30)
         args['p'] = utils.get_param_as_float(req, 'p', 2)
+        args['scale'] = utils.get_param_as_bool(req, 'scale', False)
 
         return args
 
@@ -42,33 +41,35 @@ class DBScan(BaseAlgorithm):
         # weights in the cells or a matrix with columns representing features
         # If the metric is 'precomputed' then we're dealing with a square matrix
         # otherwise, we assume we have a standard column matrix
-        if metric == 'precomputed':
-          # Get the graph
-          graph = utils.get_graph(data)
-          # Get the matrix from the graph
-          data = graph.get_adjacency_sparse(attribute="weights")
-        else:
-          df = utils.get_matrix(data)
-          columns = df.columns.to_list()
+        try:
+          if metric == 'precomputed':
+            # Get the graph
+            graph = utils.get_graph(data)
+            row_labels = graph.vs['name']
+            # Get the matrix from the graph
+            data = graph.get_adjacency_sparse(attribute="weights")
+          else:
+            row_labels, data = utils.get_features(data)
 
-          # We need to drop any NaNs
-          df = df.dropna()
+            if (args['scale']):
+              data = StandardScaler().fit_transform(data)
 
-          data = df[columns[1:]].values # skip over the label and just pull the data
+          db = DBSCAN(eps=eps, min_samples=min_samples, metric=metric,metric_params=None,
+                      algorithm=algorithm,leaf_size=leaf_size,p=p,n_jobs=None).fit(data) 
+        except Exception as e:
+          exc = utils.parse_sklearn_exception(repr(e))
+          status['status'] = 'error'
+          status['message'] = exc
+          return
 
-          if (args['scale']):
-            data = StandardScaler().fit_transform(data)
+        # Return a list of node names for each cluster, like the other cluster algorithms.
+        # DBSCAN labels noise as -1, and those nodes aren't in any cluster
+        partitions = {}
+        for name, label in zip(row_labels, db.labels_.tolist()):
+          if label >= 0:
+            partitions.setdefault(label, []).append(name)
 
-
-        db = DBSCAN(eps=eps, min_samples=min_samples, metric=metric,metric_params=None,
-                    algorithm=algorithm,leaf_size=leaf_size,p=p,n_jobs=None).fit(data) 
-
-        core_samples_mask = np.zeros_like(db.labels_, dtype=bool)
-        core_samples_mask[db.core_sample_indices_] = True
-        # List of labels -- each element refers to a row
-        labels = db.labels_
-
-        result['partitions'] = labels
+        result['partitions'] = [partitions[label] for label in sorted(partitions)]
 
         status['status'] = 'done'
 

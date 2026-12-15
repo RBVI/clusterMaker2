@@ -270,8 +270,7 @@ abstract class TreeDrawer extends Observable implements Observer {
 					// Account for a litle arithmetic fudge
 					if (corr > 1.0)
 						corr = 1.0;
-					else if (corr < -1.0)
-						corr = -1.0;
+					// Distances aren't all normalized, so there's no lower limit
 
 					// if ((corr  < -1.0) || (corr > 1.0)) {
 					// 	System.out.println("Got illegal correlation " + corr + " at line "+j);

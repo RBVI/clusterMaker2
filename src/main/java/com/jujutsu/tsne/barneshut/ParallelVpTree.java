@@ -30,8 +30,16 @@ public class ParallelVpTree<StorageType> extends VpTree<StorageType> {
 			ParallelTreeNode node = (ParallelTreeNode) tree.getRoot();
 			searchers.add(node.new ParallelTreeSearcher(node,_items,targets[n], k, n));
 		}
-		List<Future<ParallelTreeNode.TreeSearchResult>> results =  searcherPool.invokeAll(searchers);
-		return results;
+		try {
+			List<Future<ParallelTreeNode.TreeSearchResult>> results =  searcherPool.invokeAll(searchers);
+			return results;
+		} catch (Exception e) {
+			// Some JDKs declare InterruptedException on invokeAll and some don't, so we
+			// can't catch it by name
+			if (e instanceof InterruptedException)
+				Thread.currentThread().interrupt();
+			throw new RuntimeException("Nearest neighbor search failed", e);
+		}
 	}
 
 	@Override

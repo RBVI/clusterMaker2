@@ -79,6 +79,14 @@ public class tSNEContext implements TSneConfiguration {
 	         dependsOn="useBarnesHut=true", groups={"t-SNE Parameters"}, gravity=70)
 	public BoundedDouble theta=new BoundedDouble(0.0, 0.9, 2.0, false, false);
 
+	@Tunable(description="Use graphics card if available",
+	         longDescription="If this is set to ```true```, and the graphics card supports OpenCL, use it for networks "+
+	                         "with at least 1000 nodes.  This is much faster for large networks.  It isn't used with "+
+	                         "the Barnes-Hut approximation.",
+	         exampleStringValue="true",
+	         groups={"t-SNE Parameters"}, gravity=71)
+	public boolean useOpenCL=true;
+
 	@Tunable(description="Show scatter plot with results",
 	         longDescription="If this is set to ```true```, show the tSNE scatterplot after the calculation is complete",
 	         exampleStringValue="true",

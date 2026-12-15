@@ -33,6 +33,7 @@
 package edu.ucsf.rbvi.clusterMaker2.internal.ui;
 
 // System imports
+import java.awt.event.WindowEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.ActionEvent;
 
@@ -121,6 +122,7 @@ public class HeatMapView extends TreeViewApp implements Observer, ObservableTask
 	private	List<CyNode>selectedArrays;
 	private boolean disableListeners = false;
 	private boolean ignoreSelection = false;
+	private boolean listening = false;
 	protected ClusterManager manager = null;
 	protected CyNetworkTableManager networkTableManager = null;
 
@@ -285,7 +287,7 @@ public class HeatMapView extends TreeViewApp implements Observer, ObservableTask
 		arraySelection = frame.getArraySelection();
 		arraySelection.addObserver(this);
 
-		manager.registerService(this, RowsSetListener.class, new Properties());
+		startListening();
 
 	}
 
@@ -299,6 +301,8 @@ public class HeatMapView extends TreeViewApp implements Observer, ObservableTask
 		CyTable table = e.getSource();
 		CyNetwork net = networkTableManager.getNetworkForTable(table);
 		Class type = networkTableManager.getTableType(table);
+		// This is null if the network has been removed, for example by opening another session
+		if (net == null || type == null) return;
 
 		if (type.equals(CyNode.class)) {
 			if (dataModel.isSymmetrical()) return;
@@ -312,10 +316,27 @@ public class HeatMapView extends TreeViewApp implements Observer, ObservableTask
 		
 	}
 
+	private void startListening() {
+		manager.registerService(this, RowsSetListener.class, new Properties());
+		listening = true;
+	}
+
+	private void stopListening() {
+		if (!listening) return;
+		listening = false;
+		manager.unregisterService(this, RowsSetListener.class);
+	}
+
+	@Override
+	public void windowClosed(WindowEvent e) {
+		super.windowClosed(e);
+		stopListening();
+	}
+
 	@Override
 	public void closeAllWindows() {
 		super.closeAllWindows();
-		manager.unregisterService(this, RowsSetListener.class);
+		stopListening();
 	}
 
 	public void update(Observable o, Object arg) {

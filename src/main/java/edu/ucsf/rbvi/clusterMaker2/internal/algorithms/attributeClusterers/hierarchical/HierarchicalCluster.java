@@ -78,9 +78,8 @@ public class HierarchicalCluster extends AbstractAttributeClusterer implements O
 	public static ClusterMethod[] linkageTypes = { ClusterMethod.AVERAGE_LINKAGE,
 	                                               ClusterMethod.SINGLE_LINKAGE,
 	                                               ClusterMethod.MAXIMUM_LINKAGE,
-	                                               ClusterMethod.CENTROID_LINKAGE };
-
-	ClusterMethod clusterMethod =  ClusterMethod.AVERAGE_LINKAGE;
+	                                               ClusterMethod.CENTROID_LINKAGE,
+	                                               ClusterMethod.WARD_LINKAGE };
 
 	@Tunable(description="Network to cluster", context="nogui")
 	public CyNetwork network = null;
@@ -126,6 +125,22 @@ public class HierarchicalCluster extends AbstractAttributeClusterer implements O
 		if (context.selectedOnly && nodeAttributeList != null && nodeAttributeList.size() > 1 
 				&& CyTableUtil.getNodesInState(network, CyNetwork.SELECTED, true).size() < 3) {
 			monitor.showMessage(TaskMonitor.Level.ERROR,"Must have at least three nodes to cluster");
+			return;
+		}
+
+		checkChoices(context.linkage, context.metric);
+
+		// Centroid and Ward linkage are based on the centers of the clusters, which we don't have
+		// when the edge values are themselves the distances (or correlations)
+		ClusterMethod clusterMethod = context.getLinkage();
+		if ((clusterMethod == ClusterMethod.CENTROID_LINKAGE || clusterMethod == ClusterMethod.WARD_LINKAGE) 
+				&& edgeAttribute != null && !context.isAssymetric()) {
+			monitor.showMessage(TaskMonitor.Level.ERROR,"Using "+clusterMethod+" requires node columns");
+			return;
+		}
+		if (clusterMethod == ClusterMethod.WARD_LINKAGE && context.getDistanceMetric() != DistanceMetric.EUCLIDEAN) {
+			monitor.showMessage(TaskMonitor.Level.ERROR,
+			                    "Using "+clusterMethod+" requires the "+DistanceMetric.EUCLIDEAN+" metric");
 			return;
 		}
 
@@ -205,6 +220,7 @@ public class HierarchicalCluster extends AbstractAttributeClusterer implements O
 		if (requestedType.equals(String.class)) {
 			return (R)toString();
 		} else if (requestedType.equals(JSONResult.class)) {
+			if (nodeOrder == null) return (R)(JSONResult)() -> "{}";
 			JSONResult res = () -> {
 				String strRes = "{";
 				strRes += "\"nodeOrder\": "+getNodeOrder(network, nodeOrder)+",";
@@ -216,7 +232,6 @@ public class HierarchicalCluster extends AbstractAttributeClusterer implements O
 				strRes += "}";
 				return strRes;
 			};
-			System.out.println("Returning JSONResult");
 			return (R)res;
 		}
 		return (R)toString();

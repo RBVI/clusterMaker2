@@ -148,6 +148,12 @@ public class MSplitSilhouetteCalculator {
 	
 	public static Clusters splitByAverageSilhouette(Segregatable seg, int K, boolean forceSplit, Summarizer summarizer) {
 		Clusters split = segregateByAverageSilhouette(seg, K, summarizer);
+		if (split == null) {
+			// there aren't enough elements to split
+			split = seg.cluster(1);
+			split.setCost(Double.POSITIVE_INFINITY);
+			return split;
+		}
 		if (!forceSplit) {
 			// consider no split (k = 1)
 			if (split.getCost() >= 1) {

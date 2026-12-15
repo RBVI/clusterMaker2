@@ -103,10 +103,11 @@ public class SilhouetteCalculator {
 			}
 			b = mindis;
 			
-			if (clusterSize == 1) {
-				// element is in singleton cluster: set silhouette to 0, by definition
+			if (clusterSize == 1 || minlabel == null || a == b) {
+				// element is in singleton cluster, or there aren't any other clusters: set silhouette to 0, by definition
 				// this could be done earlier, if minlabel is not of interest...
 				silresult.addSilhouette(0, minlabel);
+				continue;
 			}
 
 			if(a>b) {
@@ -162,7 +163,8 @@ public class SilhouetteCalculator {
 				} else {
 					max = a;
 				}
-				sils.addSilhouette((b-a)/max, nearest);
+				// both are 0 if everything is in the same place
+				sils.addSilhouette(a == b ? 0 : (b-a)/max, nearest);
 			} else {
 				// no other cluster is available: set silhouette to 0
 				sils.addSilhouette(0, -1);

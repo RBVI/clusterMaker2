@@ -149,5 +149,19 @@ public class MatrixUtils {
 			return 0;
 		}
 	}
-}
 
+	/**
+	 * Get the index for a subset of a matrix, which might already be a subset of another one.
+	 *
+	 * @param index the index of the matrix, or null if it has all of the data
+	 * @param subset the rows of the matrix to use
+	 * @return the rows of the underlying data
+	 */
+	static int[] subIndex(int[] index, int[] subset) {
+		if (index == null) return subset;
+		int[] result = new int[subset.length];
+		for (int i = 0; i < subset.length; i++)
+			result[i] = index[subset[i]];
+		return result;
+	}
+}

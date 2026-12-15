@@ -40,7 +40,7 @@ public class Clusters {
 	public Clusters(int k) {
 		int[] t = new int[k];
 		for (int i = 0; i < k; ++i) {
-			t[i] = k;
+			t[i] = i;
 		}
 		this.index = t;
 		this.orderedLabels = Arrays.copyOf(t, t.length);

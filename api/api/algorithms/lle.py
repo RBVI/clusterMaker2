@@ -44,14 +44,7 @@ class LLE(BaseAlgorithm):
 
         data = args['json_data']
 
-        df = utils.get_matrix(data)
-        columns = df.columns.to_list()
-        row_labels = df.index.to_list()
-
-        # We need to drop any NaNs
-        df = df.dropna()
-
-        data = df[columns[1:]].values # skip over the label and just pull the data
+        row_labels, data = utils.get_features(data)
 
         try:
           lle = LocallyLinearEmbedding(n_components=2, n_neighbors=n_neighbors,reg=reg,eigen_solver=eigen_solver,

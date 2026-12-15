@@ -43,8 +43,6 @@ import edu.ucsf.rbvi.clusterMaker2.internal.utils.ModelUtils;
 
 public class EdgeAttributeHandler implements HistoChangeListener, RequestsUIHelper {
 
-	private CyMatrix matrix = null;
-	private boolean isSparse = false;
 	private CyNetwork network = null;
 
 	// Remember all of our state so we can avoid unnecessary calls
@@ -55,6 +53,8 @@ public class EdgeAttributeHandler implements HistoChangeListener, RequestsUIHelp
 	double cutOff = 0.0;
 	boolean unDirected = true;
 	boolean adjLoops = false;
+	// The cutoff that updateBounds chose, which is meant to include all of the edges
+	private Double automaticCutOff = null;
 
 	private List<EdgeWeightConverter>converters = null;
 
@@ -163,6 +163,7 @@ public class EdgeAttributeHandler implements HistoChangeListener, RequestsUIHelp
 		attribute.setSelectedValue(clone.attribute.getSelectedValue());
 		edgeCutOff = new BoundedDouble(clone.edgeCutOff.getLowerBound(), clone.edgeCutOff.getValue(),
 		                               clone.edgeCutOff.getUpperBound(), false, false);
+		automaticCutOff = clone.automaticCutOff;
 		adjustLoops = clone.adjustLoops;
 		undirectedEdges = clone.undirectedEdges;
 		edgeWeighter = new ListSingleSelection<EdgeWeightConverter>(clone.edgeWeighter.getPossibleValues());
@@ -187,7 +188,6 @@ public class EdgeAttributeHandler implements HistoChangeListener, RequestsUIHelp
 	public void setNetwork(CyNetwork network) {
 		this.network = network;
 		attribute = ModelUtils.updateEdgeAttributeList(network, attribute);
-		this.matrix = null;
 	}
 
 	/**
@@ -197,8 +197,8 @@ public class EdgeAttributeHandler implements HistoChangeListener, RequestsUIHelp
 	 *   3) The selectedOnly flag has changed.
 	 *   4) The edge weight conversion has changed.
 	 * If we got here for reason 2,3, or 4, we need to rebuild our
-	 * slider and reset everything.  If we got here for reason one, we
-	 * just need to rebuild the matrix.
+	 * slider and reset everything.  If we got here for reason one, there
+	 * isn't anything to do, because getMatrix uses the current cutoff.
 	 */
 	public BoundedDouble updateBounds() {
 		if (attribute == null || attribute.getSelectedValue().equals("--None--")) {
@@ -213,21 +213,13 @@ public class EdgeAttributeHandler implements HistoChangeListener, RequestsUIHelp
 
 		// If we've only updated the cutoff, don't change
 		// anything else
-		boolean cutoffOnly = cutoffOnly();
-
-		double base = edgeCutOff.getValue();
-		if (!cutoffOnly) {
-			base = Double.MIN_VALUE;
-		}
+		if (cutoffOnly())
+			return edgeCutOff;
 
 		// System.out.println("Getting distance matrix");
-		// this.matrix = new DistanceMatrix(network, attribute.getSelectedValue(), 
-		//                                  selectedOnly, edgeWeighter.getSelectedValue());
-		this.matrix = CyMatrixFactory.makeLargeMatrix(network, attribute.getSelectedValue(), 
-		                                              selectedOnly, edgeWeighter.getSelectedValue(),
-																									undirectedEdges, base);
-		if (cutoffOnly)
-			return edgeCutOff;
+		CyMatrix matrix = CyMatrixFactory.makeLargeMatrix(network, attribute.getSelectedValue(), 
+		                                                  selectedOnly, edgeWeighter.getSelectedValue(),
+		                                                  undirectedEdges, Double.MIN_VALUE);
 
 		// So, something besides just the cutoff changed, so we need
 		// to rebuild the slider, etc.
@@ -238,6 +230,7 @@ public class EdgeAttributeHandler implements HistoChangeListener, RequestsUIHelp
 		    (min != edgeCutOff.getLowerBound()) && (max > min)) {
 			edgeCutOff.setBounds(min, max);
 			edgeCutOff.setValue(min);
+			automaticCutOff = min;
 		}
 
 		arrayAttribute = attribute.getSelectedValue();
@@ -256,8 +249,8 @@ public class EdgeAttributeHandler implements HistoChangeListener, RequestsUIHelp
 	}
 
 	public void createHistogramDialog() {
-		if (this.matrix == null)
-			getMatrix();
+		CyMatrix matrix = getMatrix();
+		if (matrix == null) return;
 
 		ThresholdHeuristic thueristic = new ThresholdHeuristic(matrix);
 
@@ -275,33 +268,31 @@ public class EdgeAttributeHandler implements HistoChangeListener, RequestsUIHelp
 	}
 
 	public CyMatrix getSparseMatrix() {
-		if (this.matrix == null || this.isSparse == false) {
-			if (attribute.getSelectedValue() == null) return null;
-			this.matrix = CyMatrixFactory.makeLargeMatrix(network, attribute.getSelectedValue(), 
-			                                              selectedOnly, edgeWeighter.getSelectedValue(),
-																										undirectedEdges, edgeCutOff.getValue(), true);
-			this.isSparse = true;
-		}
-
-		if (adjustLoops)
-			this.matrix.adjustDiagonals();
-
-		return this.matrix;
+		return makeMatrix(true);
 	}
 
 	public CyMatrix getMatrix() {
-		if (this.matrix == null || this.isSparse == true) {
-			if (attribute.getSelectedValue() == null) return null;
-			this.matrix = CyMatrixFactory.makeLargeMatrix(network, attribute.getSelectedValue(), 
-			                                              selectedOnly, edgeWeighter.getSelectedValue(),
-																										undirectedEdges, edgeCutOff.getValue(), false);
-			this.isSparse = false;
-		}
+		return makeMatrix(false);
+	}
 
+	/**
+	 * Always make a new matrix.  The settings, the selection, and the edges themselves can all change
+	 * between runs, and commands don't tell us when they do.
+	 */
+	private CyMatrix makeMatrix(boolean sparse) {
+		if (attribute.getSelectedValue() == null) return null;
+
+		double base = edgeCutOff.getValue();
+		// This came from whichever column was used at the time, so it doesn't mean anything for another one
+		if (automaticCutOff != null && automaticCutOff == base)
+			base = Double.MIN_VALUE;
+
+		CyMatrix matrix = CyMatrixFactory.makeLargeMatrix(network, attribute.getSelectedValue(), 
+		                                                  selectedOnly, edgeWeighter.getSelectedValue(),
+		                                                  undirectedEdges, base, sparse);
 		if (adjustLoops)
-			this.matrix.adjustDiagonals();
-
-		return this.matrix;
+			matrix.adjustDiagonals();
+		return matrix;
 	}
 
 	public void setParams(List<String> params) {

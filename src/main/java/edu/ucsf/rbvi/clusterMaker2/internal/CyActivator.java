@@ -10,6 +10,7 @@ import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.attributeClusterers.autos
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.attributeClusterers.featureVector.FeatureVectorTaskFactory;
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.attributeClusterers.fft.FFTTaskFactory;
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.attributeClusterers.hierarchical.HierarchicalTaskFactory;
+import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.attributeClusterers.hdbscan.HDBSCANTaskFactory;
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.attributeClusterers.hopach.HopachPAMTaskFactory;
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.attributeClusterers.kmeans.KMeansTaskFactory;
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.attributeClusterers.kmedoid.KMedoidTaskFactory;
@@ -37,6 +38,7 @@ import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.networkClusterers.Network
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.networkClusterers.SCPS.SCPSClusterTaskFactory;
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.networkClusterers.TransClust.TransClustClusterTaskFactory;
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.networkClusterers.Leiden.LeidenClusterTaskFactory;
+import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.networkClusterers.LeidenLocal.LeidenLocalTaskFactory;
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.networkClusterers.DBScan.DBScanClusterTaskFactory;
 
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.ranking.NodeRankingTaskFactory;
@@ -53,6 +55,7 @@ import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.dimensionalityReduction.m
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.dimensionalityReduction.pca.PCATaskFactory;
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.dimensionalityReduction.tSNEWrapper.tSNETaskFactory;
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.dimensionalityReduction.umap.UMAPTaskFactory;
+import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.dimensionalityReduction.umapLocal.UMAPLocalTaskFactory;
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.dimensionalityReduction.pcoa.PCoATaskFactory;
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.dimensionalityReduction.spectral.SpectralTaskFactory;
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.dimensionalityReduction.tSNERemote.tSNERemoteTaskFactory;
@@ -143,6 +146,8 @@ public class CyActivator extends AbstractCyActivator {
 		                ClusterTaskFactory.class, new Properties());
 		registerService(bc, new FeatureVectorTaskFactory(clusterManager),
 		                ClusterTaskFactory.class, new Properties());
+		registerService(bc, new HDBSCANTaskFactory(clusterManager),
+		                ClusterTaskFactory.class, new Properties());
 		registerService(bc, new HierarchicalTaskFactory(clusterManager),
 		                ClusterTaskFactory.class, new Properties());
 		registerService(bc, new KMeansTaskFactory(clusterManager),
@@ -189,6 +194,8 @@ public class CyActivator extends AbstractCyActivator {
 		registerService(bc, new InfomapTaskFactory(clusterManager, registrar),
 		                ClusterTaskFactory.class, new Properties());
 		registerService(bc, new LeidenClusterTaskFactory(clusterManager, registrar),
+		                ClusterTaskFactory.class, new Properties());
+		registerService(bc, new LeidenLocalTaskFactory(clusterManager),
 		                ClusterTaskFactory.class, new Properties());
 		//registerService(bc, new DBScanClusterTaskFactory(clusterManager, registrar),
 		//                ClusterTaskFactory.class, new Properties());
@@ -267,6 +274,7 @@ public class CyActivator extends AbstractCyActivator {
 		registerService(bc, new tSNETaskFactory(clusterManager), ClusterTaskFactory.class, new Properties());
 		registerService(bc, new tSNERemoteTaskFactory(clusterManager, registrar), ClusterTaskFactory.class, new Properties());
 		registerService(bc, new UMAPTaskFactory(clusterManager, registrar), ClusterTaskFactory.class, new Properties());
+		registerService(bc, new UMAPLocalTaskFactory(clusterManager), ClusterTaskFactory.class, new Properties());
 
 		{
 			// Link Network Selections

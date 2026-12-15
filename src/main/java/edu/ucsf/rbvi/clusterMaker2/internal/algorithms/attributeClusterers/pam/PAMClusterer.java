@@ -94,6 +94,8 @@ public class PAMClusterer extends AbstractAttributeClusterer {
 			return;
 		}
 
+		setDistanceMetric(context.metric, edgeAttribute == null);
+
 		createGroups = context.createGroups;
 
 		if (nodeAttributeList != null && nodeAttributeList.size() > 0) {
@@ -121,6 +123,7 @@ public class PAMClusterer extends AbstractAttributeClusterer {
 		resetAttributes(network, SHORTNAME);
 
 		RunPAM algo = new RunPAM(network, attributeArray, distanceMetric, monitor, context, this);
+		algo.setSelectedOnly(context.selectedOnly);
 
 		String resultsString = "PAM results:";
 

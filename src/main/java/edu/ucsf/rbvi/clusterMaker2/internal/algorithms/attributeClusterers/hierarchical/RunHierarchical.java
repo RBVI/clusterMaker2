@@ -231,6 +231,7 @@ public class RunHierarchical {
 		// System.out.println("Getting the distance matrix");
 
 		double[][] distanceMatrix = matrix.getDistanceMatrix(metric).toArray();
+		fillMissingDistances(distanceMatrix, metric);
 
 		// System.out.println("Done");
 
@@ -253,13 +254,13 @@ public class RunHierarchical {
 			case MAXIMUM_LINKAGE:
 				if (monitor != null) 
 					monitor.showMessage(TaskMonitor.Level.INFO,"Calculating maximum linkage hierarchical cluster");
-				result = pmlcluster(matrix.nRows(), distanceMatrix);
+				result = NearestNeighborChain.cluster(distanceMatrix, clusterMethod);
 				break;
 
 			case AVERAGE_LINKAGE:
 				if (monitor != null) 
 					monitor.showMessage(TaskMonitor.Level.INFO,"Calculating average linkage hierarchical cluster");
-				result = palcluster(matrix.nRows(), distanceMatrix);
+				result = NearestNeighborChain.cluster(distanceMatrix, clusterMethod);
 				break;
 
 			case CENTROID_LINKAGE:
@@ -267,8 +268,42 @@ public class RunHierarchical {
 					monitor.showMessage(TaskMonitor.Level.INFO,"Calculating centroid linkage hierarchical cluster");
 				result = pclcluster(matrix, distanceMatrix, metric);
 				break;
+
+			case WARD_LINKAGE:
+				if (monitor != null) 
+					monitor.showMessage(TaskMonitor.Level.INFO,"Calculating Ward's linkage hierarchical cluster");
+				result = NearestNeighborChain.cluster(distanceMatrix, clusterMethod);
+				break;
 		}
 		return result;
+	}
+
+	/**
+	 * When the distances come from edges, there is no distance between nodes that aren't
+	 * connected.  Treat those as being as far apart as any pair we do know about and, for
+	 * correlations, at least as far apart as nodes that aren't correlated.
+	 */
+	private void fillMissingDistances(double[][] distanceMatrix, DistanceMetric metric) {
+		double farthest = metric == DistanceMetric.VALUE_IS_CORRELATION ? 1.0 : 0.0;
+		int missing = 0;
+		for (int row = 0; row < distanceMatrix.length; row++) {
+			for (int col = 0; col < row; col++) {
+				if (Double.isNaN(distanceMatrix[row][col]))
+					missing++;
+				else
+					farthest = Math.max(farthest, distanceMatrix[row][col]);
+			}
+		}
+		if (missing == 0) return;
+
+		for (double[] row: distanceMatrix) {
+			for (int col = 0; col < row.length; col++) {
+				if (Double.isNaN(row[col]))
+					row[col] = farthest;
+			}
+		}
+		if (monitor != null)
+			monitor.showMessage(TaskMonitor.Level.WARN, "No distance for "+missing+" pairs: using "+farthest);
 	}
 
 	/**
@@ -434,126 +469,6 @@ public class RunHierarchical {
 			}
 		}
 
-		return nodeList;
-	}
-
-	/**
-	 * The pmlcluster routine performs clustering using pairwise maximum- (complete-)
-	 * linking on the given distance matrix.
-	 * 
-	 * @param nRows The number of rows to be clustered
-	 * @param distanceMatrix The distance matrix, with rows rows, each row being filled up to the
-	 * diagonal. The elements on the diagonal are not used, as they are assumed to be
-	 * zero. The distance matrix will be modified by this routine.
-	 * @return the array of TreeNode's that describe the hierarchical clustering solution, or null if
-	 * it fails for some reason.
-	 */
-	private TreeNode[] pmlcluster(int nRows, double[][] distanceMatrix) {
-		int[] clusterID = new int[nRows];
-		TreeNode[] nodeList = new TreeNode[nRows-1]; 
-
-		for (int j = 0; j < nRows; j++) {
-			clusterID[j] = j;
-		}
-
-		int pair[] = new int[2];
-		for (int n = nRows; n > 1; n--) {
-			pair[0] = 1; pair[1] = 2;
-			if (nodeList[nRows-n] == null)
-				nodeList[nRows-n] = new TreeNode(Double.MAX_VALUE);
-			nodeList[nRows-n].setDistance(findClosestPair(n, distanceMatrix, pair));
-			int is = pair[0];
-			int js = pair[1];
-
-			// Fix the distances
-			for (int j = 0; j < js; j++)
-				distanceMatrix[js][j] = Math.max(distanceMatrix[is][j],distanceMatrix[js][j]);
-			for (int j = js+1; j < is; j++)
-				distanceMatrix[j][js] = Math.max(distanceMatrix[is][j],distanceMatrix[j][js]);
-			for (int j = is+1; j < n; j++)
-				distanceMatrix[j][js] = Math.max(distanceMatrix[j][is],distanceMatrix[j][js]);
-			for (int j = 0; j < is; j++)
-				distanceMatrix[is][j] = distanceMatrix[n-1][j];
-			for (int j = is+1; j < n-1; j++)
-				distanceMatrix[j][is] = distanceMatrix[n-1][j];
-
-			// Update cluster IDs
-			nodeList[nRows-n].setLeft(clusterID[is]);
-			nodeList[nRows-n].setRight(clusterID[js]);
-			clusterID[js] = n-nRows-1;
-			clusterID[is] = clusterID[n-1];
-		}
-		return nodeList;
-	}
-
-	/**
-	 * The pmlcluster routine performs clustering using pairwise average
-	 * linking on the given distance matrix.
-	 * 
-	 * @param nRows The number of rows to be clustered
-	 * @param distanceMatrix The distance matrix, with rows rows, each row being filled up to the
-	 * diagonal. The elements on the diagonal are not used, as they are assumed to be
-	 * zero. The distance matrix will be modified by this routine.
-	 * @return the array of TreeNode's that describe the hierarchical clustering solution, or null if
-	 * it fails for some reason.
-	 */
-	private TreeNode[] palcluster(int nRows, double[][] distanceMatrix) {
-		int[] clusterID = new int[nRows];
-		int[] number = new int[nRows];
-		TreeNode[] nodeList = new TreeNode[nRows-1]; 
-
-		// Setup a list specifying to which cluster a gene belongs, and keep track
-		// of the number of elements in each cluster (needed to calculate the
-		// average).
-		for (int j = 0; j < nRows; j++) {
-			number[j] = 1;
-			clusterID[j] = j;
-		}
-
-		int pair[] = new int[2];
-		for (int n = nRows; n > 1; n--) {
-			int sum = 0;
-			pair[IS] = 1; pair[JS] = 0;
-			if (nodeList[nRows-n] == null)
-				nodeList[nRows-n] = new TreeNode(Double.MAX_VALUE);
-			double distance = findClosestPair(n, distanceMatrix, pair);
-			nodeList[nRows-n].setDistance(distance);
-
-			// Save result
-			int is = pair[IS];
-			int js = pair[JS];
-			nodeList[nRows-n].setLeft(clusterID[is]);
-			nodeList[nRows-n].setRight(clusterID[js]);
-
-			// Fix the distances
-			sum = number[is] + number[js];
-			for (int j = 0; j < js; j++) {
-				distanceMatrix[js][j] = (distanceMatrix[is][j]*(double)number[is] + distanceMatrix[js][j]*(double)number[js])/(double)sum;
-			}
-
-			for (int j = js+1; j < is; j++) {
-				distanceMatrix[j][js] = (distanceMatrix[is][j]*(double)number[is] + distanceMatrix[j][js]*(double)number[js])/(double)sum;
-			}
-
-			for (int j = is+1; j < n; j++) {
-				distanceMatrix[j][js] = (distanceMatrix[j][is]*(double)number[is] + distanceMatrix[j][js]*(double)number[js])/(double)sum;
-			}
-
-			for (int j = 0; j < is; j++) {
-				distanceMatrix[is][j] = distanceMatrix[n-1][j];
-			}
-			for (int j = is+1; j < n-1; j++) {
-				distanceMatrix[j][is] = distanceMatrix[n-1][j];
-			}
-
-			// Update number of elements in the clusters
-			number[js] = sum;
-			number[is] = number[n-1];
-
-			// Update cluster IDs
-			clusterID[js] = n-nRows-1;
-			clusterID[is] = clusterID[n-1];
-		}
 		return nodeList;
 	}
 

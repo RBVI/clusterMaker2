@@ -51,7 +51,9 @@ public class HopachablePAM extends PAM implements Hopachable, Subsegregatable {
 
 	public Hopachable subset(int[] index) {
 		// shallow copy super class's data and use supplied index
-		return new HopachablePAM(super.data, super.metric, super.distances, index);
+		HopachablePAM sub = new HopachablePAM(super.data, super.metric, super.distances, index);
+		sub.setParameters(maxK, maxL, splitCost, summarizer);
+		return sub;
 	}
 
 	public double[][] segregations(Clusters clusters) {

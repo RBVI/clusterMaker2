@@ -31,6 +31,7 @@ import edu.ucsf.rbvi.clusterMaker2.internal.ui.ScatterPlotDialog;
 import edu.ucsf.rbvi.clusterMaker2.internal.utils.remoteUtils.ClusterJob;
 import edu.ucsf.rbvi.clusterMaker2.internal.utils.remoteUtils.ClusterJobHandler;
 import edu.ucsf.rbvi.clusterMaker2.internal.utils.remoteUtils.DimensionalityReductionJobHandler;
+import edu.ucsf.rbvi.clusterMaker2.internal.utils.remoteUtils.RemoteNodeData;
 import edu.ucsf.rbvi.clusterMaker2.internal.utils.remoteUtils.RemoteServer;
 
 public class MDS extends AbstractNetworkClusterer {
@@ -84,29 +85,17 @@ public class MDS extends AbstractNetworkClusterer {
 		clusterAttributeName = "__mds";
         List<String> attributes = context.getnodeAttributeList().getSelectedValues(); // rather than get single select attribute, make it multiple select
 				
-		CyTable nodeTable = currentNetwork.getDefaultNodeTable();
 		List<String> columns = new ArrayList<>();
         columns.add("name");
         columns.addAll(attributes);
 				
 				// creating the data itself, values of the columns chosen for each row (node)
-		List<List<String>> data = new ArrayList<>();
-		HashMap<Long, String> nodeMap = getNetworkNodes(currentNetwork);
-				
-		for (Long nodeSUID : nodeMap.keySet()) {
-			CyRow row = nodeTable.getRow(nodeSUID);
-      if (context.selectedOnly && !row.get(CyNetwork.SELECTED, Boolean.class))
-        continue;
-			List<String> rowList = new ArrayList<>();
-			for (String columnName : columns) {
-				CyColumn column = nodeTable.getColumn(columnName);
-				if (row.get(columnName, column.getType()) != null) {
-					rowList.add(row.get(columnName, column.getType()).toString());
-				} else {
-					rowList.add("0");
-				}
-			}
-			data.add(rowList);
+		// Nodes with missing values are left out
+		List<List<String>> data = 
+			RemoteNodeData.getRows(currentNetwork, columns, context.selectedOnly, SHORTNAME, taskMonitor);
+		if (data.isEmpty()) {
+			taskMonitor.showMessage(TaskMonitor.Level.ERROR, "No nodes have values for all of the selected columns");
+			return;
 		}
 						
 		String basePath = RemoteServer.getBasePath();

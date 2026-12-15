@@ -265,13 +265,13 @@ public class Numeric {
 	// private class comparator for sorting key-value pairs
 	private static class KeyValuePairAscendingComparator implements Comparator<KeyValuePair> {
 		public int compare(KeyValuePair a, KeyValuePair b) {
-			return (a.key < b.key) ? -1 : 1;
+			return Double.compare(a.key, b.key);
 		}
 	}
 	
 	private static class KeyValuePairDescendingComparator implements Comparator<KeyValuePair> {
 		public int compare(KeyValuePair a, KeyValuePair b) {
-			return (a.key < b.key) ? 1 : -1;
+			return Double.compare(b.key, a.key);
 		}
 	}
 	

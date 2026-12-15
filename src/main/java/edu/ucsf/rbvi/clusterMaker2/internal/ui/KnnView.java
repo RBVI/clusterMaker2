@@ -141,6 +141,7 @@ public class KnnView extends TreeView implements ObservableTask {
 			    !type.equals("autosome_heatmap") &&
 			    !type.equals("pam") &&
 			    !type.equals("dbscan") &&
+			    !type.equals("hdbscan") &&
 			    !type.equals("fft") &&
 			    !type.equals("hopach"))
 				return false;
@@ -179,7 +180,7 @@ public class KnnView extends TreeView implements ObservableTask {
 		geneSelection.addObserver(this);
 		arraySelection = frame.getArraySelection();
 		arraySelection.addObserver(this);
-		manager.registerService(this, RowsSetListener.class, new Properties());
+		startListening();
 	}
 
 	@Override

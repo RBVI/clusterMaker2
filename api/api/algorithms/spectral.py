@@ -33,14 +33,7 @@ class SpectralEmbedding(BaseAlgorithm):
         n_neighbors = args['n_neighbors']
         data = args['json_data']
 
-        df = utils.get_matrix(data)
-        columns = df.columns.to_list()
-        row_labels = df.index.to_list()
-
-        # We need to drop any NaNs
-        df = df.dropna()
-
-        data = df[columns[1:]].values # skip over the label and just pull the data
+        row_labels, data = utils.get_features(data)
 
         try:
           spectral = manifold.SpectralEmbedding(n_components=2, affinity=affinity, gamma=gamma,

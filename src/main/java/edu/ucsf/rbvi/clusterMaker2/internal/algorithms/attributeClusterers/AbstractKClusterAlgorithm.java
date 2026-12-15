@@ -95,6 +95,10 @@ public abstract class AbstractKClusterAlgorithm {
 		this.parentTask = task;
 	}
 
+	public void setSelectedOnly(boolean selectedOnly) {
+		this.selectedOnly = selectedOnly;
+	}
+
 	// This should be overridden by any k-cluster implementation
 	public abstract int kcluster(int nClusters, int nIterations, CyMatrix matrix,
 								 DistanceMetric metric, int[] clusters);
@@ -126,6 +130,7 @@ public abstract class AbstractKClusterAlgorithm {
 														 selectedOnly, ignoreMissing, transpose, false);
 		monitor.showMessage(TaskMonitor.Level.INFO,"cluster matrix has "+matrix.nRows()+" rows");
 		int kMax = Math.min(context.kMax, matrix.nRows());
+		nClusters = Math.min(nClusters, matrix.nRows());
 
 		// If we have a symmetric matrix, and our weightAttribute is an edge attribute
 		// then we need to force the distance metric to be "none"
@@ -310,7 +315,9 @@ public abstract class AbstractKClusterAlgorithm {
 
 			// System.out.println("randomAssign: nClusters = "+nClusters+" nElements = "+nElements+" n = "+n);
 			for (i = 0; i < nClusters-1; i++) {
-				double p = 1.0/(nClusters-1);
+				// Divide what's left evenly between the remaining clusters.  This has to be at most 0.5,
+				// or binomial may never return.
+				double p = 1.0/(nClusters-i);
 				// System.out.println("randomAssign: nClusters = "+nClusters+" n = "+n+", p = "+p+", i = "+i);
 				int j = binomial(n, p);
 				n -= j;
@@ -339,21 +346,24 @@ public abstract class AbstractKClusterAlgorithm {
 			for (int j = 0; j < nElements; j++) {
 				double x = distances[i][j];
 				normalized[i][j] = x;
-				sum += x;
+				if (!Double.isNaN(x)) sum += x;
 			}
+			if (sum == 0) continue; // It's the same as everything else
 			for (int j = 0; j < nElements; j++) {
 				normalized[i][j] /= sum;
 			}
 		}
 
-		// sum the normalized distances across all rows
+		// Sum the normalized distances to each element.  (The sum of the distances from each element
+		// is always 1.)  See: Park HS, Jun CH (2009). A simple and fast algorithm for K-medoids clustering.
+		// Expert Systems with Applications 36: 3336-3341.
 		// setup key-value pairs with summed normalized distances as keys
 		// and element indices as values
 		KeyValuePair[] pairs = new KeyValuePair[nElements];
 		for (int i = 0; i < nElements; i++) {
 			pairs[i] = new KeyValuePair(0.0, i);
 			for (int j = 0; j < nElements; j++) {
-				pairs[i].key += normalized[i][j];
+				if (!Double.isNaN(normalized[j][i])) pairs[i].key += normalized[j][i];
 			}
 		}
 
@@ -604,10 +614,8 @@ public abstract class AbstractKClusterAlgorithm {
 	// private class comparator for sorting key-value pairs
 	private class KeyValuePairComparator implements Comparator<KeyValuePair> {
 		public int compare(KeyValuePair a, KeyValuePair b) {
-			if ((Double)a.key < (Double)b.key) {
-				return -1;
-			}
-			return 1;
+			int order = Double.compare(a.key, b.key);
+			return order != 0 ? order : Integer.compare(a.value, b.value);
 		}
 	}
 

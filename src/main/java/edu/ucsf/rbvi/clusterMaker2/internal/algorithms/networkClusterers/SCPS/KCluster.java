@@ -391,7 +391,7 @@ public class KCluster {
 		int k = 0;
 		int i = 0;
 		for (i = 0; i < nClusters-1; i++) {
-			double p = 1.0/(nClusters-1);
+			double p = 1.0/(nClusters-i); // At most 0.5, or binomial may never return
 			int j = binomial(n, p);
 			n -= j;
 			j += k+1; // Assign at least one element to cluster i

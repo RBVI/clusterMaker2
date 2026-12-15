@@ -80,8 +80,6 @@ public class MCLCluster extends AbstractNetworkClusterer   {
 		                    context.clusteringThresh, context.maxResidual, context.maxThreads, 
 		                    context.forceDecliningResidual, monitor);
 
-		runMCL.setDebug(false);
-
 		if (canceled) return;
 
 		monitor.showMessage(TaskMonitor.Level.INFO,"Clustering...");

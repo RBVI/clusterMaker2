@@ -7,6 +7,7 @@ import javax.swing.JFrame;
 import javax.swing.SwingUtilities;
 
 import org.cytoscape.model.CyNetwork;
+import org.cytoscape.service.util.CyServiceRegistrar;
 import org.cytoscape.view.model.CyNetworkView;
 import org.cytoscape.work.TaskMonitor;
 
@@ -17,6 +18,7 @@ import edu.ucsf.rbvi.clusterMaker2.internal.api.Matrix;
 import edu.ucsf.rbvi.clusterMaker2.internal.ui.ScatterPlotDialog;
 
 import com.jujutsu.tsne.FastTSne;
+import com.jujutsu.tsne.Gradient;
 import com.jujutsu.tsne.TSne;
 import com.jujutsu.tsne.barneshut.BHTSne;
 
@@ -54,7 +56,7 @@ public class RuntSNE {
 
 		} else {
 			monitor.setTitle("Running t-Distributed Stochastic Neighbor (tSNE)");
-			tsne = new FastTSne();
+			tsne = context.useOpenCL ? new FastTSne(getOpenCLFactory()) : new FastTSne();
 		}
 
 		double[][] result = tsne.tsne(context, monitor);
@@ -74,6 +76,15 @@ public class RuntSNE {
 			});
 		}
 
+	}
+
+	private Gradient.Factory getOpenCLFactory() {
+		try {
+			return OpenCLGradient.getFactory(manager.getService(CyServiceRegistrar.class), monitor);
+		} catch (LinkageError e) {
+			// This version of Cytoscape doesn't have it
+			return Gradient::onProcessors;
+		}
 	}
 
 	public void cancel() { 

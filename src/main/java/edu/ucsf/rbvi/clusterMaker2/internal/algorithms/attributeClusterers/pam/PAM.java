@@ -1,7 +1,6 @@
 package edu.ucsf.rbvi.clusterMaker2.internal.algorithms.attributeClusterers.pam;
 
-import java.util.HashSet;
-import java.util.Iterator;
+import java.util.Arrays;
 
 import org.cytoscape.model.CyNetwork;
 
@@ -59,15 +58,13 @@ public class PAM implements KClusterable {
 	// next-nearest medoid of each element 
 	int[] nextNearestMedoids;
 	
-	// set of medoids
-	HashSet<Integer> medoids;
+	// the current medoids, and whether each element is one of them
+	int[] medoids;
+	private boolean[] isMedoid;
 	
-	// set of non-meoids (maintain for finding swap candidates)
-	HashSet<Integer> nonmedoids;
-	
-	// set of all indexed elements
-	// required since Java's HashSet cannot use native types
-	Integer[] elements;
+	// copying the distances makes this much faster, but it isn't worth that much memory if there are too many
+	private static final int MAX_COPIED = 4000;
+	private double[][] rows;
 	
 	int maxSwaps = 1000;
 	private CyNetwork network;
@@ -156,21 +153,33 @@ public class PAM implements KClusterable {
 		nextNearestMedoids = new int[m];
 		
 		
-		elements = new Integer[m];
-		medoids = new HashSet<Integer>();
-		nonmedoids = new HashSet<Integer>();
+		medoids = new int[0];
+		isMedoid = new boolean[m];
+		if (rows == null && m <= MAX_COPIED) {
+			double[][] copy = new double[m][m];
+			for (int ii = 0; ii < m; ++ii)
+				for (int jj = 0; jj < m; ++jj)
+					copy[ii][jj] = distances.doubleValue(ii, jj);
+			rows = copy;
+		}
 		
 		for (int ii = 0; ii < m; ++ii) {
 			// initialize distances to infinity
 			nearestDistances[ii] = nextNearestDistances[ii] = Double.POSITIVE_INFINITY;
 			// initialize medoids to non-valid indices, s.t. unexpected bugs trigger indexing error
 			nearestMedoids[ii] = nextNearestMedoids[ii] = -1;
-			
-			elements[ii] = new Integer(ii);
-			
-			// all (indexed) data elements are initially non-medoids
-			nonmedoids.add( elements[ii] );
 		}
+	}
+	
+	/**
+	 * Get the distances from an element to all of the elements.
+	 * @param buffer used if the distances weren't copied
+	 */
+	private double[] getRow(int ii, double[] buffer) {
+		if (rows != null) return rows[ii];
+		for (int jj = 0; jj < buffer.length; ++jj)
+			buffer[jj] = distances.doubleValue(ii, jj);
+		return buffer;
 	}
 	
 	/**
@@ -178,23 +187,21 @@ public class PAM implements KClusterable {
 	 */
 	private void buildPhase() {
 		int m = size();
+		double[] buffer = new double[m];
 		
 		// select first medoid
 		
 		// find element with minimum total distance to all other elements
-		double[] totalDistances = new double[m];
 		double minDistance = Double.MAX_VALUE;
 		int minIndex = -1;
 		for (int ii = 0; ii < m; ++ii) {
 			// sum distances to all other elements
 			// assume distance to itself is 0
 			double d = 0;
-			for (int jj = 0; jj < m; ++jj) {
-				d += distances.doubleValue(ii, jj);
-			}
-			totalDistances[ii] = d;
+			for (double distance: getRow(ii, buffer))
+				d += distance;
 			if (d < minDistance) {
-				minDistance = totalDistances[ii];
+				minDistance = d;
 				minIndex = ii;
 			}
 		}
@@ -202,130 +209,111 @@ public class PAM implements KClusterable {
 		// add element to medoid set
 		addMedoid(minIndex);
 		
-		
 		// select remaining k - 1 medoids
-		
-		double[] gains = new double[m];
-		
 		for (int kk = 1; kk < nClusters; ++kk) {
+			double maxGain = Double.NEGATIVE_INFINITY;
+			int maxIndex = -1;
 		
 			// consider each i as medoid candidate
 			for (int ii = 0; ii < m; ++ii) {
-				// if ii is already a medoid, it has negative gain to prevent it from being selected again
-				if (medoids.contains(elements[ii])) {
-					gains[ii] = -1.0;
-				} else {
-					double gain = 0;
-					// for each non-medoid j != i, calculate the gain
-					for (int jj = 0; jj < m; ++jj) {
-						if (jj == ii || medoids.contains(elements[jj]) ) continue;
-						if (nearestDistances[jj] > distances.doubleValue(ii, jj)) {
-							// add i will improve j's nearest distances
-							// (if selected, i will be the new nearest neighbour of j)
-							gain += nearestDistances[jj] - distances.doubleValue(ii, jj);
-						}
-					}
-					gains[ii] = gain;
+				if (isMedoid[ii]) continue;
+				double[] row = getRow(ii, buffer);
+				double gain = 0;
+				// for each j != i, calculate the gain (it's 0 for medoids)
+				for (int jj = 0; jj < m; ++jj) {
+					// if selected, i will be the new nearest neighbour of j
+					if (nearestDistances[jj] > row[jj] && jj != ii)
+						gain += nearestDistances[jj] - row[jj];
 				}
-			}
-			// select candidate with maximum gain
-			double maxGain = Double.NEGATIVE_INFINITY;
-			int maxIndex = -1;
-			for (int ii = 0; ii < m; ++ii) {
-				if (gains[ii] > maxGain) {
-					maxGain = gains[ii];
+				// select candidate with maximum gain
+				if (gain > maxGain) {
+					maxGain = gain;
 					maxIndex = ii;
 				}
 			}
 			// add element to medoid set
 			addMedoid(maxIndex);
-			
 		}
-		
-		// check that the number of medoids match the expected
-		if (nClusters != medoids.size()) {
-			throw new RuntimeException("Expected error in BUILD phase: Number of medoids does not match parameter k.");
-		}
-		
 	}
 	
 	/**
 	 * SWAP phase. Attempt to improve clustering quality by exchanging medoids with non-medoids.
+	 * 
+	 * This finds the same swaps as the original algorithm, but considers all of the medoids at once for each
+	 * candidate.  See: Schubert E, Rousseeuw PJ (2019). Faster k-Medoids Clustering: Improving the PAM, CLARA,
+	 * and CLARANS Algorithms. SISAP 2019, 171-187.
 	 */
 	private void swapPhase() {
+		// The BUILD phase always finds the best one
+		if (nClusters == 1) return;
+		
+		int m = size();
+		double[] buffer = new double[m];
+		// index of the nearest medoid in medoids, for each element
+		int[] nearest = new int[m];
+		int[] position = new int[m];
+		double[] changes = new double[nClusters];
+		
+		// Ignore changes that are only rounding errors, because they could go on forever.  The cost can't be used
+		// for this, because all of the nearest distances could be rounding errors (and even negative).
+		double minChange = 0;
+		for (double d: getRow(medoids[0], buffer)) minChange += 1e-12 * Math.abs(d);
+		
 		while (true) {
-			double bestChange = 0;
-			int bestii = -1, besthh = -1;
+			for (int c = 0; c < nClusters; ++c) position[medoids[c]] = c;
+			for (int jj = 0; jj < m; ++jj) nearest[jj] = position[nearestMedoids[jj]];
 			
-			Iterator<Integer> medIt = medoids.iterator();
-			while (medIt.hasNext()) {
-				int ii = medIt.next().intValue();
+			double bestChange = -minChange;
+			int bestc = -1, besthh = -1;
+			
+			for (int hh = 0; hh < m; ++hh) {
+				if (isMedoid[hh]) continue;
+				double[] row = getRow(hh, buffer);
 				
-				Iterator<Integer> nonmedIt = nonmedoids.iterator();
-				while (nonmedIt.hasNext()) {
-					int hh = nonmedIt.next().intValue();
-
-					// Consider swapping medoid i and nonmedoid h
-					// by calculating gains by all other elements
-					
-					// Calculate cumulative change to distance to nearest medoid for all nonmedoids j != h
-					double change = 0;
-					Integer[] nonmedIt2 = new Integer[nonmedoids.size() + 1];
-					nonmedoids.toArray(nonmedIt2);
-					nonmedIt2[nonmedIt2.length - 1] = ii;
-					for (int jj: nonmedIt2) {
-					//	if (jj == hh) continue;
-						
-						double d = nearestDistances[jj];
-						if (distances.doubleValue(ii, jj) > d) {
-							// if removed, i will have no impact
-							if (distances.doubleValue(jj, hh) < d) {
-								// if selected, h will improve nearest distance for j
-								change += distances.doubleValue(jj, hh) - d;
-							}
-						} else {
-							// i cannot be closer than the nearest neighbour for j;
-							// therefore, distances[i][j] == d
-							// and i is currently the nearest neighbour for j
-							double e = nextNearestDistances[jj];
-							if (distances.doubleValue(jj, hh) < e) {
-								// if i and h are swapped, h will become the nearest neighbour
-								// nearest distance for j may improve or worsen
-								change += distances.doubleValue(jj, hh) - d;
-							} else {
-								// if i is removed, the current next-nearest of j will be promoted to nearest
-								change += e - d;
-							}
-						}
+				// change in the distance to the nearest medoid if h is added, no matter which medoid is removed
+				double shared = 0;
+				// additional change for the elements of each medoid if it is removed
+				Arrays.fill(changes, 0);
+				for (int jj = 0; jj < m; ++jj) {
+					double d = row[jj];
+					double change = d - nearestDistances[jj];
+					if (change < 0) {
+						// h will become the nearest neighbour
+						shared += change;
+					} else {
+						// either h or the current next-nearest will be promoted to nearest
+						changes[nearest[jj]] += Math.min(d, nextNearestDistances[jj]) - nearestDistances[jj];
 					}
-					if (change < bestChange) {
-						bestChange = change;
-						bestii = ii;
+				}
+				for (int c = 0; c < nClusters; ++c) {
+					if (changes[c] + shared < bestChange) {
+						bestChange = changes[c] + shared;
+						bestc = c;
 						besthh = hh;
 					}
-					
 				}
-				
 			}
-			if (bestChange >= 0) break;// changed from bestChange == 0
-			else {
-			//	System.out.println("bestChange: " + bestChange);
-				swap(besthh,bestii);
-			}
+			if (besthh < 0) break;
+			swap(besthh, bestc);
 		}
 	}
 	
 	private void addMedoid(int add) {
-		medoids.add( elements[add] );
-		nonmedoids.remove( elements[add] );
+		medoids = Arrays.copyOf(medoids, medoids.length+1);
+		medoids[medoids.length-1] = add;
+		isMedoid[add] = true;
 		updateNearest(add, -1);
 	}
 	
-	private void swap(int add, int remove) {
-		medoids.add( elements[add] );
-		nonmedoids.remove( elements[add] );
-		medoids.remove( elements[remove] );
-		nonmedoids.add( elements[remove] );
+	/**
+	 * @param add element to add to the medoids
+	 * @param c index of the medoid to remove
+	 */
+	private void swap(int add, int c) {
+		int remove = medoids[c];
+		medoids[c] = add;
+		isMedoid[add] = true;
+		isMedoid[remove] = false;
 		updateNearest(add, remove);
 	}
 	
@@ -381,11 +369,6 @@ public class PAM implements KClusterable {
 			}
 			
 		}
-		Integer [] a = new Integer[medoids.size()];
-	/*	System.out.print("medoids: ");
-		for (int i: medoids.toArray(a))
-			System.out.print(i + " ");
-		System.out.print("\n"); */
 	}
 	
 	/**
@@ -397,11 +380,9 @@ public class PAM implements KClusterable {
 		int nearestMedoid = nearestMedoids[ii];
 		
 		// find the next-nearest
-		Iterator<Integer> it = medoids.iterator();
 		double minDistance = Double.POSITIVE_INFINITY;
 		int nextNearestMedoid = -1;
-		while (it.hasNext()) {
-			int jj = it.next().intValue();
+		for (int jj: medoids) {
 			// ignore if j is the nearestMedoid, since we are interested in the next-nearest
 			if (jj == nearestMedoid) continue;
 			if (distances.doubleValue(ii, jj) < minDistance) {
