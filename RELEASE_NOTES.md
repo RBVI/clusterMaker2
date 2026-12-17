@@ -1,5 +1,9 @@
 # clusterMaker2 release notes
 
+## 2.4.1
+
+* Updated the iText library, which writes PDF files, to 5.5.13.3, and removed the unused commons-io library. Both had known security problems, in parts that clusterMaker2 doesn't use.
+
 ## 2.4.0
 
 This release adds new algorithms and tree cutting, makes many algorithms much faster, and fixes bugs that gave wrong results. Because of those fixes, **some results will differ from 2.3.4**; see "Results that will change" below.
