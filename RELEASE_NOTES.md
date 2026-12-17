@@ -4,6 +4,8 @@
 
 This release adds new algorithms and tree cutting, makes many algorithms much faster, and fixes bugs that gave wrong results. Because of those fixes, **some results will differ from 2.3.4**; see "Results that will change" below.
 
+**This version needs Cytoscape 3.10 or later** (Java 17). On Cytoscape 3.9, keep using 2.3.4.
+
 ### New features
 
 * **HDBSCAN**: a new node column clusterer that finds the number of clusters itself and leaves noise nodes unassigned. (`cluster hdbscan`)
@@ -11,7 +13,7 @@ This release adds new algorithms and tree cutting, makes many algorithms much fa
 * **UMAP**: also runs inside Cytoscape. (`clusterdimreduce umaplocal`) The server versions of Leiden and UMAP are still available, marked "(remote)".
 * **Tree cutting**: the tree view can cut the row tree into colored groups, either automatically, by number of groups, or by dragging a line. Groups can be renamed and saved to a node column, and the saved cut is kept in the session.
 * **Ward's linkage** for hierarchical clustering of node columns, with Euclidean distance.
-* **t-SNE on the graphics card**: exact t-SNE uses OpenCL through Cytoscape 3.10 or later for networks with at least 1,000 nodes. This can be turned off in the t-SNE dialog.
+* **t-SNE on the graphics card**: exact t-SNE uses OpenCL through Cytoscape for networks with at least 1,000 nodes. This can be turned off in the t-SNE dialog.
 
 ### Faster
 
