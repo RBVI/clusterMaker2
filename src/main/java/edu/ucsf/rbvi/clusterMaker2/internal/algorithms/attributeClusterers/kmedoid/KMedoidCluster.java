@@ -112,6 +112,8 @@ public class KMedoidCluster extends AbstractAttributeClusterer {
 			return;
 		}
 
+		setDistanceMetric(context.metric, edgeAttribute == null);
+
 		createGroups = context.createGroups;
 
 		if (nodeAttributeList != null && nodeAttributeList.size() > 0) {
@@ -137,6 +139,7 @@ public class KMedoidCluster extends AbstractAttributeClusterer {
 
 		// Create a new clusterer
 		RunKMedoidCluster algorithm = new RunKMedoidCluster(network, attributeArray, distanceMetric, monitor, context, this);
+		algorithm.setSelectedOnly(context.selectedOnly);
 
 		// System.out.println("Algorithm defined");
 

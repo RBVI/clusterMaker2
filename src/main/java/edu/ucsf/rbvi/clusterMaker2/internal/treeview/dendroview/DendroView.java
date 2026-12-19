@@ -240,6 +240,7 @@ public class DendroView extends JPanel
 		globalview.setGeneSelection(geneSelection);
 		zoomview.setGeneSelection(geneSelection);
 		gtrview.setGeneSelection(geneSelection);
+		treeCutLabels.setSelection(geneSelection);
 		
 		textview.setGeneSelection(geneSelection);
 		
@@ -602,6 +603,9 @@ public class DendroView extends JPanel
 		}
 		leftTreeDrawer.notifyObservers();
 
+		treeCut.treeChanged();
+		if (tvmodel instanceof TreeViewModel && tvmodel.gidFound())
+			TreeCutPanel.restoreCut(treeCut, ((TreeViewModel)tvmodel).getNetwork());
 	}
 
 	/**
@@ -669,6 +673,10 @@ public class DendroView extends JPanel
 		JPanel gtrPanel = new JPanel();
 		gtrPanel.setLayout(new BorderLayout());
 		gtrPanel.add(gtrview, BorderLayout.CENTER);
+		treeCut = new TreeCut(leftTreeDrawer);
+		gtrview.setTreeCut(treeCut);
+		treeCutLabels = new TreeCutLabelView(treeCut, globalYmap);
+		gtrPanel.add(treeCutLabels, BorderLayout.EAST);
 		gtrPanel.add(new JScrollBar(JScrollBar.HORIZONTAL, 0,1,0,1), BorderLayout.SOUTH);
 		left.addComponent(gtrPanel, rectangle);
 		gtrview.setHintPanel(hintpanel);
@@ -707,13 +715,38 @@ public class DendroView extends JPanel
 				left, right);
 		innerPanel.setOneTouchExpandable(true);
 		innerPanel.setDividerLocation(300);
+		treeCut.addObserver((o, arg) -> makeRoomForLabels(innerPanel, left));
 
 		JPanel outerPanel = new JPanel(new BorderLayout());
 		outerPanel.add(innerPanel, BorderLayout.CENTER);
-		outerPanel.add(getButtonBox(), BorderLayout.SOUTH);
+		JPanel controls = new JPanel(new BorderLayout());
+		if (dataModel instanceof TreeViewModel && dataModel.gidFound())
+			controls.add(new TreeCutPanel(treeCut, ((TreeViewModel)dataModel).getNetwork(), 
+			                              dataModel.getGeneHeaderInfo()), BorderLayout.NORTH);
+		controls.add(getButtonBox(), BorderLayout.SOUTH);
+		outerPanel.add(controls, BorderLayout.SOUTH);
 		setLayout(new CardLayout());
 		add(outerPanel, "running");
 
+	}
+
+	/**
+	 * Widen the tree's column when the group labels are shown, and put it back when they're
+	 * hidden, so that they don't take their space from the tree or the global view.
+	 */
+	private void makeRoomForLabels(JSplitPane splitPane, DragGridPanel grid) {
+		boolean show = !treeCut.getGroups().isEmpty();
+		if (show == madeRoomForLabels) return;
+		int width = splitPane.getDividerLocation();
+		int change = treeCutLabels.getPreferredSize().width * (show ? 1 : -1);
+		float[] widths = grid.getWidths();
+		float treeWidth = widths[0]*width + change;
+		// Leave it alone if the user has collapsed or shrunk it
+		if (width <= 1 || treeWidth < 20) return;
+
+		madeRoomForLabels = show;
+		grid.setWidths(new float[] {treeWidth, widths[1]*width});
+		splitPane.setDividerLocation(width + change);
 	}
 
 	private JPanel getButtonBox() {
@@ -964,6 +997,9 @@ public class DendroView extends JPanel
 	protected ATRZoomView atrzview;
 	protected InvertedTreeDrawer invertedTreeDrawer;
 	protected LeftTreeDrawer leftTreeDrawer;
+	private TreeCut treeCut;
+	private TreeCutLabelView treeCutLabels;
+	private boolean madeRoomForLabels;
 
 	private TreeSelectionI geneSelection = null;
 	private TreeSelectionI arraySelection = null;

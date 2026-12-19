@@ -1,6 +1,7 @@
 package edu.ucsf.rbvi.clusterMaker2.internal.algorithms;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 import org.cytoscape.model.CyNetwork;
@@ -77,12 +78,13 @@ public abstract class AbstractClusterAlgorithm extends AbstractTask
 
 	@Override
   public List<Class<?>> getResultClasses() {
-		return results.getResultClasses();
+		// There aren't any if it was cancelled or there was a problem
+		return results == null ? Collections.emptyList() : results.getResultClasses();
 	}
 
 	@Override
   public <R> R getResults(Class<? extends R> clzz) {
-		return results.getResults(clzz);
+		return results == null ? null : results.getResults(clzz);
 	}
 
 }

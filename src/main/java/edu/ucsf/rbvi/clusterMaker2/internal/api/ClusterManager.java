@@ -25,6 +25,7 @@ public interface ClusterManager {
 	static String CLUSTER_TYPE_ATTRIBUTE = "__clusterType";
 	static String CLUSTER_ATTRIBUTE = "__clusterAttribute";
 	static String CLUSTER_PARAMS_ATTRIBUTE = "__clusterParams";
+	static String TREE_CUT_ATTRIBUTE = "__treeCut";
 	static String RANKING_ATTRIBUTE = "__rankingAttribute";
 
 

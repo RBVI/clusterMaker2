@@ -52,12 +52,61 @@ public class GTRView extends ModelViewBuffered implements
 	   
 	   addMouseListener(this);
 	   addKeyListener(this);
+	   addMouseMotionListener(new MouseMotionAdapter() {
+		   @Override
+		   public void mouseMoved(MouseEvent e) {
+			   int cursor = isOnCut(e.getX()) ? Cursor.E_RESIZE_CURSOR : Cursor.DEFAULT_CURSOR;
+			   setCursor(Cursor.getPredefinedCursor(cursor));
+		   }
+		   @Override
+		   public void mouseDragged(MouseEvent e) {
+			   if (draggingCut)
+				   treeCut.setHeight(getXScaleEq().inverseTransform(e.getX()));
+		   }
+	   });
 	 }
+
+	/**
+	 * Set the cut to show on the tree
+	 */
+	void setTreeCut(TreeCut treeCut) {
+		this.treeCut = treeCut;
+		treeCut.addObserver(this);
+	}
+
+	private boolean isOnCut(int x) {
+		return treeCut != null && treeCut.getHeight() != null && getXScaleEq() != null
+			&& Math.abs(x - getXScaleEq().transform(treeCut.getHeight())) <= 4;
+	}
+
+	@Override
+	public void mousePressed(MouseEvent e) {
+		draggingCut = isOnCut(e.getX());
+	}
+
+	@Override
+	public void mouseReleased(MouseEvent e) {
+		draggingCut = false;
+	}
+
+	// This isn't part of the buffer because it would be erased when the selection changes
+	@Override
+	public void paintComposite(Graphics g) {
+		if (!isEnabled() || treeCut == null || treeCut.getHeight() == null || getXScaleEq() == null) return;
+		Graphics2D g2 = (Graphics2D)g.create();
+		g2.setColor(Color.darkGray);
+		g2.setStroke(new BasicStroke(1, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10, new float[] {5, 4}, 0));
+		// The leaves are at the very edge
+		int x = Math.min((int)getXScaleEq().transform(treeCut.getHeight()), getWidth()-1);
+		g2.drawLine(x, 0, x, getHeight());
+		g2.dispose();
+	}
 
     
 	private static final String [] hints = {
 		"Click to select node",
 		" - use arrow keys to navigate tree",
+		" - drag the dashed line to change the cut",
 	};
 	public String[]  getHints() {
 		return hints;
@@ -211,7 +260,7 @@ public class GTRView extends ModelViewBuffered implements
 			 // System.out.println("Got an update from map");
 			 offscreenValid = false;
 			 repaint();
-		 }  else if (o == drawer) {
+		 }  else if (o == drawer || o == treeCut) {
 			 //System.out.println("Got an update from drawer");
 			 offscreenValid = false;
 			 repaint();
@@ -310,6 +359,7 @@ public class GTRView extends ModelViewBuffered implements
     // Mouse Listener 
     public void mouseClicked(MouseEvent e) {
 	if (enclosingWindow().isActive() == false) return;
+	if (isOnCut(e.getX())) return;
 	if ((drawer != null) && (getXScaleEq() != null)) {
 	  if (drawer == null) {
 		  // CyLogger.getLogger(GTRView.class).warn("GTRView.mouseClicked() : drawer is null");
@@ -379,6 +429,8 @@ public class GTRView extends ModelViewBuffered implements
 	}
 	private MapContainer map;
 	private LeftTreeDrawer drawer = null;
+	private TreeCut treeCut = null;
+	private boolean draggingCut = false;
 	private TreeDrawerNode selectedNode = null;
 	private Rectangle destRect = null;
 	/**

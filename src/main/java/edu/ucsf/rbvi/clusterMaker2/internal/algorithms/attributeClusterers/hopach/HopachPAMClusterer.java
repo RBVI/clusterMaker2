@@ -1,5 +1,7 @@
 package edu.ucsf.rbvi.clusterMaker2.internal.algorithms.attributeClusterers.hopach;
 
+import org.cytoscape.work.json.JSONResult;
+import java.util.Map;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -22,6 +24,8 @@ import edu.ucsf.rbvi.clusterMaker2.internal.api.ClusterManager;
 import edu.ucsf.rbvi.clusterMaker2.internal.ui.KnnView;
 
 public class HopachPAMClusterer extends AbstractAttributeClusterer {
+	private List<String> nodeOrder = null;
+	private List<String> nodeList = null;
 	public static final String SHORTNAME="hopach";
 	public static final String NAME="HOPACH-PAM cluster";
 	
@@ -67,6 +71,8 @@ public class HopachPAMClusterer extends AbstractAttributeClusterer {
 			return;
 		}
 
+		setDistanceMetric(context.metric, true);
+
 		createGroups = context.createGroups;
 
 		if (nodeAttributeList != null && nodeAttributeList.size() > 0) {
@@ -88,6 +94,7 @@ public class HopachPAMClusterer extends AbstractAttributeClusterer {
 
 		RunHopachPAM algo = 
 			new RunHopachPAM(network, attributeArray, distanceMetric, monitor, context, this);
+		algo.setSelectedOnly(context.selectedOnly);
 		algo.setParameters(context.splitCost.getSelectedValue(), 
 					       context.summaryMethod.getSelectedValue(), 
 					       context.maxLevel.getValue(), context.K.getValue(), context.L.getValue(), 
@@ -122,10 +129,27 @@ public class HopachPAMClusterer extends AbstractAttributeClusterer {
 		                                  context.kcontext, createGroups);
 		updateAttributes(network, SHORTNAME, rowOrder, attributeArray, algo.getAttributeList(),
 				algo.getMatrix());
+		nodeOrder = getOrder(rowOrder, algo.getMatrix());
+		nodeList = algo.getAttributeList();
 
 		if (context.showUI)
 			insertTasksAfterCurrentTask(new KnnView(clusterManager));
+	}
 
-		
+	@Override
+	public List<Class<?>> getResultClasses() {
+		return Arrays.asList(JSONResult.class, String.class, Map.class);
+	}
+
+	@SuppressWarnings("unchecked")
+	@Override
+	public <R> R getResults(Class<? extends R> requestedType) {
+		if (requestedType.equals(Map.class))
+			return (R)getMapResults(nodeOrder, nodeList, null, null, null, null);
+		else if (requestedType.equals(String.class))
+			return (R)getStringResults(nodeOrder, nodeList, null, null, null, null);
+		else if (requestedType.equals(JSONResult.class))
+			return (R)getJSONResults(nodeOrder, nodeList, null, null, null, null);
+		return (R)"";
 	}
 }

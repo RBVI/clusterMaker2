@@ -1,5 +1,9 @@
 package edu.ucsf.rbvi.clusterMaker2.internal.api;
 
+import java.util.stream.IntStream;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.Arrays;
 import java.lang.Math;
 import java.util.ArrayList;
 import java.util.List;
@@ -244,17 +248,91 @@ public enum DistanceMetric {
 		return (1.0 - result);
 	}
 
+	/**
+	 * Get a function to calculate the distances between the rows of a matrix.  It's much faster than getMetric
+	 * if it's used for all of the pairs, because it only needs to rank each row once.
+	 * The matrix can't be changed while this is in use.
+	 */
+	public RowDistance getRowDistance(Matrix data) {
+		if (this != SPEARMANS_RANK)
+			return (row1, row2) -> getMetric(data, data, row1, row2);
+
+		double[][] values = new double[data.nRows()][];
+		double[][] ranks = new double[values.length][];
+		IntStream.range(0, values.length).parallel().forEach(row -> {
+			values[row] = getRow(data, row);
+			if (isComplete(values[row]))
+				ranks[row] = getRanks(values[row], values[row].length);
+		});
+		return (row1, row2) -> {
+			if (ranks[row1] != null && ranks[row2] != null)
+				return rankDistance(ranks[row1], ranks[row2]);
+			return spearmanMetric(values[row1], values[row2]);
+		};
+	}
+
+	public interface RowDistance {
+		double get(int row1, int row2);
+	}
+
 	private double spearmanMetric(Matrix data1, Matrix data2, double[] weights, 
 	                                     int index1, int index2) {
+		return spearmanMetric(getRow(data1, index1), getRow(data2, index2));
+	}
+
+	// Only use the columns that have both of the values
+	private static double spearmanMetric(double[] row1, double[] row2) {
+		double[] values1 = new double[row1.length];
+		double[] values2 = new double[row1.length];
+		int count = 0;
+		for (int i = 0; i < row1.length; i++) {
+			if (!Double.isNaN(row1[i]) && !Double.isNaN(row2[i])) {
+				values1[count] = row1[i];
+				values2[count++] = row2[i];
+			}
+		}
+		return rankDistance(getRanks(values1, count), getRanks(values2, count));
+	}
+
+	private static double[] getRow(Matrix data, int row) {
+		double[] values = new double[data.nColumns()];
+		for (int i = 0; i < values.length; i++)
+			values[i] = data.hasValue(row, i) ? data.doubleValue(row, i) : Double.NaN;
+		return values;
+	}
+
+	private static boolean isComplete(double[] values) {
+		for (double value: values)
+			if (Double.isNaN(value)) return false;
+		return true;
+	}
+
+	// Equal values get the average of their ranks
+	private static double[] getRanks(double[] values, int count) {
+		double[] sorted = Arrays.copyOf(values, count);
+		for (int i = 0; i < count; i++)
+			sorted[i] += 0.0; // -0.0 is the same as 0.0
+		Arrays.sort(sorted);
+		Map<Double, Double> ranks = new HashMap<>();
+		for (int i = 0; i < count; ) {
+			int end = i+1;
+			while (end < count && sorted[end] == sorted[i]) end++;
+			ranks.put(sorted[i], (i+end-1)/2.0);
+			i = end;
+		}
+		double[] result = new double[count];
+		for (int i = 0; i < count; i++)
+			result[i] = ranks.get(values[i]+0.0);
+		return result;
+	}
+
+	private static double rankDistance(double[] rank1, double[] rank2) {
+		if (rank1.length == 0)
+			return 0.0;
+
 		double result = 0.0;
 		double denom1 = 0.0;
 		double denom2 = 0.0;
-		double[] rank1 = data1.getRank(index1);
-		double[] rank2 = data2.getRank(index2);
-
-		if (rank1 == null || rank2 == null)
-			return 0.0;
-
 		double avgrank = 0.5*(rank1.length-1);
 
 		for (int i = 0; i < rank1.length; i++) {
@@ -320,11 +398,12 @@ public enum DistanceMetric {
 			if (data1.hasValue(index1, i) && data2.hasValue(index2, i)) {
 				double w = getWeight(weights, i);
 				double v1 = data1.doubleValue(index1, i)*w;
-				double v2 = data1.doubleValue(index2, i)*w;
+				double v2 = data2.doubleValue(index2, i)*w;
 				sumdiff += Math.abs(v1-v2);
 				sumsum += Math.abs(v1) + Math.abs(v2);
 			}
 		}
+		if (sumsum == 0.0) return 0.0;
 		return sumdiff / sumsum;
 	}
 
@@ -335,8 +414,11 @@ public enum DistanceMetric {
 			if (data1.hasValue(index1, i) && data2.hasValue(index2, i)) {
 				double w = getWeight(weights, i);
 				double v1 = data1.doubleValue(index1, i)*w;
-				double v2 = data1.doubleValue(index2, i)*w;
-				dist += Math.abs(v1-v2)/(Math.abs(v1)+Math.abs(v2));
+				double v2 = data2.doubleValue(index2, i)*w;
+				double denom = Math.abs(v1)+Math.abs(v2);
+				// By convention 0/0 is 0
+				if (denom > 0.0)
+					dist += Math.abs(v1-v2)/denom;
 			}
 		}
 		return dist;
@@ -349,7 +431,7 @@ public enum DistanceMetric {
 			if (data1.hasValue(index1, i) && data2.hasValue(index2, i)) {
 				double w = getWeight(weights, i);
 				double v1 = data1.doubleValue(index1, i)*w;
-				double v2 = data1.doubleValue(index2, i)*w;
+				double v2 = data2.doubleValue(index2, i)*w;
 				max = Math.max(Math.abs(v1-v2),max);
 			}
 		}
@@ -364,7 +446,7 @@ public enum DistanceMetric {
 			if (data1.hasValue(index1, i) && data2.hasValue(index2, i)) {
 				double w = getWeight(weights, i);
 				double v1 = data1.doubleValue(index1, i)*w;
-				double v2 = data1.doubleValue(index2, i)*w;
+				double v2 = data2.doubleValue(index2, i)*w;
 				dist += Math.pow(Math.abs(v1-v2),p);
 			}
 		}

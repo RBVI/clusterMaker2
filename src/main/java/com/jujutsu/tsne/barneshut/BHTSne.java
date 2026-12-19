@@ -36,8 +36,10 @@ import static java.lang.Math.exp;
 import static java.lang.Math.log;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.stream.IntStream;
 
 import com.jujutsu.tsne.PrincipalComponentAnalysis;
 import com.jujutsu.utils.MatrixOps;
@@ -134,10 +136,10 @@ public class BHTSne implements BarnesHutTSne {
 		//zeroMean(X, N, D);
 		double max_X = .0;
 		for(int i = 0; i < N * D; i++) {
-			if(X[i] > max_X) max_X = X[i];
+			max_X = Math.max(max_X, Math.abs(X[i]));
 		}
 
-		for(int i = 0; i < N * D; i++) X[i] /= max_X;
+		if(max_X > .0) for(int i = 0; i < N * D; i++) X[i] /= max_X;
 
 		double [] P = null;
 		int K  = (int) (3 * perplexity);
@@ -278,22 +280,57 @@ public class BHTSne implements BarnesHutTSne {
 	void computeGradient(double [] P, int [] inp_row_P, int [] inp_col_P, double [] inp_val_P, double [] Y, int N, int D, double [] dC, double theta)
 	{
 		// Construct space-partitioning tree on current map
-		SPTree tree = new SPTree(D, Y, N);
+		FlatSPTree tree = new FlatSPTree(D, Y, N);
 
 		// Compute all terms required for t-SNE gradient
-		double [] sum_Q = new double[1];
-		double [] pos_f = new double[N * D];
-		double [][] neg_f = new double[N][D];
+		double [] neg_f = new double[N * D];
+		double [] sum_Q = new double[N];
+		forEachBlock(N, (start, end) -> {
+			FlatSPTree.Search search = tree.new Search();
+			double [] buff = new double[D];
+			double [] force = new double[D];
+			for(int n = start; n < end; n++) {
+				Arrays.fill(force, 0.0);
+				sum_Q[n] = search.computeNonEdgeForces(n, theta, force);
+				System.arraycopy(force, 0, neg_f, n * D, D);
 
-		tree.computeEdgeForces(inp_row_P, inp_col_P, inp_val_P, N, pos_f);
-		for(int n = 0; n < N; n++) tree.computeNonEdgeForces(n, theta, neg_f[n], sum_Q);
+				// Edge forces
+				Arrays.fill(force, 0.0);
+				for(int i = inp_row_P[n]; i < inp_row_P[n + 1]; i++) {
+					double Q = 1.0;
+					int ind2 = inp_col_P[i] * D;
+					for(int d = 0; d < D; d++) {
+						buff[d] = Y[n * D + d] - Y[ind2 + d];
+						Q += buff[d] * buff[d];
+					}
+					Q = inp_val_P[i] / Q;
+					for(int d = 0; d < D; d++) force[d] += Q * buff[d];
+				}
+				System.arraycopy(force, 0, dC, n * D, D);
+			}
+		});
 
 		// Compute final t-SNE gradient
-		for(int n = 0; n < N; n++) {
-			for(int d = 0; d < D; d++) {
-				dC[n*D+d] = pos_f[n*D+d] - (neg_f[n][d] / sum_Q[0]);
-			}
-		}
+		double total = sum(sum_Q);
+		for(int i = 0; i < N * D; i++) dC[i] -= neg_f[i] / total;
+	}
+
+	private interface Block {
+		void run(int start, int end);
+	}
+
+	// Use all of the processors, with enough points in each block to make it worthwhile
+	private static void forEachBlock(int N, Block block) {
+		int size = 64;
+		IntStream.range(0, (N + size - 1) / size).parallel()
+			.forEach(i -> block.run(i * size, Math.min(N, (i + 1) * size)));
+	}
+
+	// Always add these in the same order, so the result doesn't depend on the threads
+	private static double sum(double [] values) {
+		double sum = .0;
+		for(double value: values) sum += value;
+		return sum;
 	}
 
 	// Compute gradient of the t-SNE cost function (exact)
@@ -375,28 +412,32 @@ public class BHTSne implements BarnesHutTSne {
 	double evaluateError(int [] row_P, int [] col_P, double [] val_P, double [] Y, int N, int D, double theta)
 	{
 		// Get estimate of normalization term
-		SPTree tree = new SPTree(D, Y, N);
-		double [] buff = new double[D];
-		double [] sum_Q = new double[1];
-		for(int n = 0; n < N; n++) tree.computeNonEdgeForces(n, theta, buff, sum_Q);
+		FlatSPTree tree = new FlatSPTree(D, Y, N);
+		double [] Qs = new double[N];
+		forEachBlock(N, (start, end) -> {
+			FlatSPTree.Search search = tree.new Search();
+			double [] force = new double[D];
+			for(int n = start; n < end; n++) Qs[n] = search.computeNonEdgeForces(n, theta, force);
+		});
+		double sum_Q = sum(Qs);
 
 		// Loop over all edges to compute t-SNE error
-		int ind1, ind2;
-		double C = .0, Q;
-		for(int n = 0; n < N; n++) {
-			ind1 = n * D;
-			for(int i = row_P[n]; i < row_P[n + 1]; i++) {
-				Q = .0;
-				ind2 = col_P[i] * D;
-				for(int d = 0; d < D; d++) buff[d]  = Y[ind1 + d];
-				for(int d = 0; d < D; d++) buff[d] -= Y[ind2 + d];
-				for(int d = 0; d < D; d++) Q += buff[d] * buff[d];
-				Q = (1.0 / (1.0 + Q)) / sum_Q[0];
-				C += val_P[i] * log((val_P[i] + Double.MIN_VALUE) / (Q + Double.MIN_VALUE));
+		double [] C = new double[N];
+		forEachBlock(N, (start, end) -> {
+			for(int n = start; n < end; n++) {
+				for(int i = row_P[n]; i < row_P[n + 1]; i++) {
+					double Q = .0;
+					for(int d = 0; d < D; d++) {
+						double diff = Y[n * D + d] - Y[col_P[i] * D + d];
+						Q += diff * diff;
+					}
+					Q = (1.0 / (1.0 + Q)) / sum_Q;
+					C[n] += val_P[i] * log((val_P[i] + Double.MIN_VALUE) / (Q + Double.MIN_VALUE));
+				}
 			}
-		}
+		});
 
-		return C;
+		return sum(C);
 	}
 
 	// Compute input similarities with a fixed perplexity

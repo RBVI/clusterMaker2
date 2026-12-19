@@ -397,12 +397,14 @@ public class ColtMatrix implements Matrix {
 		mat.rowLabels = Arrays.copyOf(rowLabels, rowLabels.length);
 		mat.columnLabels = Arrays.copyOf(rowLabels, rowLabels.length);
 
+		DistanceMetric.RowDistance distances = metric.getRowDistance(this);
 		IntStream.range(0, nRows).parallel()
 			.forEach(row -> IntStream.range(row, nRows)
 				.forEach(column -> {
-						mat.setValue(row, column, metric.getMetric(this, this, row, column));
+						double distance = distances.get(row, column);
+						mat.setValue(row, column, distance);
 						if (row != column)
-							mat.setValue(column, row, metric.getMetric(this, this, row, column));
+							mat.setValue(column, row, distance);
 				}));
 		return mat;
 	}
@@ -580,7 +582,7 @@ public class ColtMatrix implements Matrix {
 	public Matrix submatrix(int[] index) {
 		ColtMatrix mat = new ColtMatrix();
 		mat.data = data;
-		mat.index = index;
+		mat.index = MatrixUtils.subIndex(this.index, index);
 		mat.nRows = nRows;
 		mat.nColumns = nColumns;
 		mat.symmetric = symmetric;

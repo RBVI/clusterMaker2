@@ -38,7 +38,9 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
+import org.cytoscape.work.util.ListSingleSelection;
 import org.cytoscape.group.CyGroup;
 import org.cytoscape.model.CyNetwork;
 import org.cytoscape.model.CyNode;
@@ -72,6 +74,40 @@ public abstract class AbstractAttributeClusterer extends AbstractClusterAlgorith
 	}
 
 	/**
+	 * Commands can set a list to a value that isn't in it, or even to the wrong type.
+	 *
+	 * @throws IllegalArgumentException if the value of any of the lists isn't one of its choices.  Whoever
+	 * ran the command gets the message.
+	 */
+	protected static void checkChoices(ListSingleSelection<?>... choices) {
+		for (ListSingleSelection<?> choice: choices) {
+			Object value = choice.getSelectedValue();
+			if (!choice.getPossibleValues().contains(value))
+				throw new IllegalArgumentException("'"+value+"' isn't one of: "+choice.getPossibleValues());
+		}
+	}
+
+	/**
+	 * Use the metric that was selected in the settings.
+	 *
+	 * @param useNodes true if we're clustering node columns rather than an edge column
+	 * @throws IllegalArgumentException if it can't be used
+	 */
+	protected void setDistanceMetric(ListSingleSelection<DistanceMetric> metric, boolean useNodes) {
+		try {
+			checkChoices(metric);
+		} catch (IllegalArgumentException e) {
+			// The settings may be used again, so don't leave it there
+			metric.setSelectedValue(DistanceMetric.EUCLIDEAN);
+			throw e;
+		}
+		distanceMetric = metric.getSelectedValue();
+		if (useNodes && (distanceMetric == DistanceMetric.VALUE_IS_CORRELATION ||
+		                 distanceMetric == DistanceMetric.VALUE_IS_DISTANCE))
+			throw new IllegalArgumentException("'"+distanceMetric+"' requires an edge column");
+	}
+
+	/**
 	 * Default methods for JSON returns from attribute cluster algorithms.
 	 */
 	public static String getExampleJSON() {
@@ -99,6 +135,8 @@ public abstract class AbstractAttributeClusterer extends AbstractClusterAlgorith
 	                                        List<String> attributeOrder, 
 	                                        List<String> attributeList,
 	                                        Silhouettes attributeSil) {
+		// There aren't any results if we stopped early
+		if (nodeOrder == null) return () -> "{}";
 		JSONResult res = () -> {
 			String strRes = "{";
 			strRes += "\"nodeCluster\":{"+jsonCluster(nodeOrder, nodeList, nodeSil)+"}";
@@ -117,6 +155,7 @@ public abstract class AbstractAttributeClusterer extends AbstractClusterAlgorith
 	                                      List<String> attributeOrder, 
 	                                      List<String> attributeList,
 	                                      Silhouettes attributeSil) {
+		if (nodeOrder == null) return "No clusters found";
 		String strRes = "Node Clusters: \n";
 		strRes += getStringResults(nodeOrder, nodeList, nodeSil);
 		if (attributeOrder != null && attributeList != null) {
@@ -198,9 +237,11 @@ public abstract class AbstractAttributeClusterer extends AbstractClusterAlgorith
 		if (clusterMap.size() > 0) {
 			strRes += ",\"clusters\":";
 			strRes += "[";
-			strRes += getCluster(1, clusterMap.get(1));
-			for (int i = 2; i < clusterMap.size(); i++) {
-				strRes += ","+getCluster(i, clusterMap.get(i));
+			// Don't assume where the numbering starts: it depends on the algorithm
+			String separator = "";
+			for (Map.Entry<Integer, List<String>> cluster: clusterMap.entrySet()) {
+				strRes += separator+getCluster(cluster.getKey(), cluster.getValue());
+				separator = ",";
 			}
 			strRes += "]";
 		}
@@ -208,7 +249,7 @@ public abstract class AbstractAttributeClusterer extends AbstractClusterAlgorith
 	}
 
 	private static Map<Integer, List<String>> makeClusterMap(List<String> attrList) {
-		Map<Integer, List<String>> clusterMap = new HashMap<>();
+		Map<Integer, List<String>> clusterMap = new TreeMap<>();
 		for (String str: attrList) {
 			String[] parts = str.split("\t");
 			Integer cluster = Integer.parseInt(parts[1]);
@@ -255,6 +296,8 @@ public abstract class AbstractAttributeClusterer extends AbstractClusterAlgorith
 			ModelUtils.deleteAttributeLocal(network, network, ClusterManager.CLUSTER_TYPE_ATTRIBUTE);
 		if (ModelUtils.hasAttributeLocal(network, network, ClusterManager.CLUSTER_PARAMS_ATTRIBUTE))
 			ModelUtils.deleteAttributeLocal(network, network, ClusterManager.CLUSTER_PARAMS_ATTRIBUTE);
+		if (ModelUtils.hasAttributeLocal(network, network, ClusterManager.TREE_CUT_ATTRIBUTE))
+			ModelUtils.deleteAttributeLocal(network, network, ClusterManager.TREE_CUT_ATTRIBUTE);
 
 		// See if we have any old groups in this network
 		if (ModelUtils.hasAttributeLocal(network, network, group_attr)) {

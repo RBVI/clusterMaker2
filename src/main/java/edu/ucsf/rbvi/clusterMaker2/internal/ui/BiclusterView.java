@@ -205,7 +205,7 @@ public class BiclusterView extends TreeView implements ObservableTask {
 		arraySelection = frame.getArraySelection();
 		arraySelection.addObserver(this);
 
-		manager.registerService(this, RowsSetListener.class, new Properties());
+		startListening();
 	
 	}
 	

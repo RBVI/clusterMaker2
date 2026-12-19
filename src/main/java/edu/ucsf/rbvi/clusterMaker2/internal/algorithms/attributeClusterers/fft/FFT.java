@@ -66,6 +66,8 @@ public class FFT extends AbstractAttributeClusterer {
 			return;
 		}
 
+		setDistanceMetric(context.metric, edgeAttribute == null);
+
 		createGroups = context.createGroups;
 
 		if (nodeAttributeList != null && nodeAttributeList.size() > 0) {
@@ -90,6 +92,7 @@ public class FFT extends AbstractAttributeClusterer {
 
 		// Create a new clusterer
 		RunFFT algorithm = new RunFFT(network, attributeArray, distanceMetric, monitor, context, this);
+		algorithm.setSelectedOnly(context.selectedOnly);
 
 		// System.out.println("Algorithm defined");
 

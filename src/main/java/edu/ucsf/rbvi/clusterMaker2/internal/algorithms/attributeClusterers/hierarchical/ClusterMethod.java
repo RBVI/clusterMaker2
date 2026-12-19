@@ -36,7 +36,8 @@ enum ClusterMethod {
 	SINGLE_LINKAGE("pairwise single-linkage"),
 	MAXIMUM_LINKAGE("pairwise maximum-linkage"),
 	AVERAGE_LINKAGE("pairwise average-linkage"),
-	CENTROID_LINKAGE("pairwise centroid-linkage");
+	CENTROID_LINKAGE("pairwise centroid-linkage"),
+	WARD_LINKAGE("Ward's linkage");
 
 	private String keyword;
 

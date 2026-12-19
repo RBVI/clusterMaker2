@@ -30,7 +30,7 @@ import edu.ucsf.rbvi.clusterMaker2.internal.ui.KnnView;
  *
  */
 public class PAMClusterer extends AbstractAttributeClusterer {
-	public static String SHORTNAME="pam";
+	public static String SHORTNAME="PAM Cluster";
 	public static String NAME="Partition Around Medoids (PAM) cluster";
 
 	@Tunable (description="Network to cluster", context="nogui")
@@ -94,6 +94,8 @@ public class PAMClusterer extends AbstractAttributeClusterer {
 			return;
 		}
 
+		setDistanceMetric(context.metric, edgeAttribute == null);
+
 		createGroups = context.createGroups;
 
 		if (nodeAttributeList != null && nodeAttributeList.size() > 0) {
@@ -121,6 +123,7 @@ public class PAMClusterer extends AbstractAttributeClusterer {
 		resetAttributes(network, SHORTNAME);
 
 		RunPAM algo = new RunPAM(network, attributeArray, distanceMetric, monitor, context, this);
+		algo.setSelectedOnly(context.selectedOnly);
 
 		String resultsString = "PAM results:";
 

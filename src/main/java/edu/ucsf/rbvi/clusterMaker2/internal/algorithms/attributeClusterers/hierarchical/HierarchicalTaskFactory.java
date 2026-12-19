@@ -44,7 +44,8 @@ public class HierarchicalTaskFactory extends AbstractClusterTaskFactory {
 	@Override
 	public String getLongDescription() {
 		return "This is the standard agglomerative clustering that builds a tree of clusters. "+
-           "The options include the ability to choose the linkage and distance metric.";
+           "The options include the ability to choose the linkage and distance metric.  "+
+           "Ward's linkage requires node columns and the Euclidean distance metric.";
 	}
 
 	@Override
