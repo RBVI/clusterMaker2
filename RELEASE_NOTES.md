@@ -2,17 +2,45 @@
 
 ## 2.5.0
 
-* **Biclustering is back**, with four algorithms: Cheng & Church, BiMine, BicFinder and the new spectral biclustering. The first three had been turned off since 2017 because they were too slow; they are now much faster and give correct results.
-  * **Spectral biclustering** (new, after Kluger et al., 2003) divides the nodes into groups and the columns into groups, so that each pair forms a bicluster. Its results match scikit-learn's. It handles 20,000 nodes and 50 columns in about 3 s.
-  * **Speed**: BicFinder on 1,000 rows went from over 200 s to under a second, and Cheng & Church on 10,000 rows from 179 s to 22 s.
-  * **Fixes**: BiMine and BicFinder computed Spearman correlations wrongly; "Use only selected nodes" was ignored by all three; Cheng & Church filled missing values with 0 and gave different results each run; BiMine put every node in cluster 0 and reported single nodes as biclusters.
-  * **BiMine** has a new setting, "Minimum number of columns in a bicluster" (default 3), and stops with a message instead of running out of memory when there are too many candidates.
-  * **Heat map**: each bicluster's nodes are shown against its columns as a block, with every value filled in, so the biclusters stand out from the values around them. The bicluster commands now also return their biclusters as JSON.
-* **Fuzzifier**: much faster, with the same results. A network with 4,000 nodes took 111 s and now takes 0.25 s; one with 100,000 nodes takes about 3 s. It also needs much less memory, because it only reads the edges.
-* **Fuzzifier**: with "Use only selected nodes", cluster members that aren't selected are now left out of the calculation. Before, they gave wrong distances.
-* **Fuzzifier and fuzzy c-means commands**: the JSON result no longer fails with an error when cluster numbers have gaps.
-* **MCL**: works on large networks, with the same results. It used a dense matrix that needs memory for every pair of nodes, so a network with 30,000 nodes ran out of memory; it now only reads the edges. A network with 30,000 nodes and 120,000 edges takes about 17 s, and one with 100,000 nodes takes about 90 s. Smaller networks are also faster (20,000 nodes: 20 s before, 10 s now). How long MCL takes still depends on how much the matrix fills in: networks without much cluster structure take longer and need more memory.
-* Updated the iText library, which writes PDF files, to 5.5.13.3, and removed the unused commons-io library. Both had known security problems, in parts that clusterMaker2 doesn't use.
+This release brings back biclustering, with a new spectral algorithm, lets MCL cluster large networks, and makes the fuzzifier much faster. Like 2.4.0, **it needs Cytoscape 3.10 or later**.
+
+### New features
+
+* **Biclustering is back.** A bicluster is a group of nodes that behave alike across a group of columns, but not necessarily across the others. There are four algorithms:
+  * **Spectral biclustering** (new, after Kluger et al., 2003) divides the nodes into groups and the columns into groups, so that each pair of groups forms a bicluster and the data shows as a checkerboard. Choose the numbers of node and column groups, and how to normalize the data. Its results match scikit-learn's.
+  * **Cheng & Church** finds biclusters with a low mean squared residue, that is, where values follow their row and column averages.
+  * **BiMine** and **BicFinder** find biclusters whose nodes rise and fall together across the columns. BiMine has a new setting, "Minimum number of columns in a bicluster" (default 3).
+
+  Cheng & Church, BiMine and BicFinder had been turned off since 2017 because they were too slow; they are now much faster, and the bugs below are fixed. Each bicluster command now returns its biclusters as JSON.
+* **Bicluster heat map**: shows each bicluster's nodes against its columns as a block, with every value filled in, so the biclusters stand out from the values around them. A node or column in several biclusters appears once for each. Spectral results show as a checkerboard, with each node and column once.
+
+### Faster
+
+* **MCL works on large networks**, with the same results. It used a dense matrix that needs memory for every pair of nodes, so a network with 30,000 nodes ran out of memory; it now only reads the edges. A network with 30,000 nodes and 120,000 edges takes about 17 s, and one with 100,000 nodes about 90 s. Smaller networks are faster too: 20,000 nodes took 20 s and now take 10 s. How long MCL takes still depends on how much the matrix fills in, so networks without much cluster structure take longer and need more memory.
+* **Fuzzifier**: much faster, with the same results, and it needs much less memory because it only reads the edges. A network with 4,000 nodes took 111 s and now takes 0.25 s; one with 100,000 nodes takes about 3 s.
+* **Biclustering**:
+
+  | Algorithm | Data | Before | 2.5.0 |
+  |---|---|---|---|
+  | BicFinder | 1,000 nodes &times; 30 columns | over 200 s | 0.4 s |
+  | Cheng & Church | 10,000 nodes &times; 100 columns | 179 s | 22 s |
+  | BiMine | 50 nodes &times; 10 columns | 14 s | 0.02 s |
+  | Spectral (new) | 20,000 nodes &times; 50 columns | &ndash; | 3 s |
+
+### Results that will change
+
+* **Fuzzifier** with "Use only selected nodes": cluster members that aren't selected are now left out of the calculation. Before, they were counted and gave wrong distances.
+
+### Other fixes
+
+* **Fuzzifier and fuzzy c-means commands**: the JSON result no longer fails with an error when cluster numbers have gaps, which was almost always.
+* **Biclustering**, compared with the versions that last offered it:
+  * BiMine and BicFinder computed Spearman correlations wrongly, and lined up the wrong columns when values were missing.
+  * "Use only selected nodes" was ignored by all three algorithms.
+  * Cheng & Church filled missing values with 0, and gave different results each time it ran.
+  * BiMine put every node in cluster 0, reported single nodes as biclusters, ignored every column for nodes with a negative average, and could run Cytoscape out of memory. It now stops with a message instead.
+  * The bicluster heat map didn't open for BiMine results, and failed when there were no results.
+* **Security**: updated the iText library, which writes PDF files, to 5.5.13.3, and removed the unused commons-io library. Both had known security problems, in parts that clusterMaker2 doesn't use.
 
 ## 2.4.0
 
