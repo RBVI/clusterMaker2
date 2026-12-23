@@ -652,6 +652,14 @@ public class ColtMatrix implements Matrix {
 	}
 
 	/**
+	 * Return true if rows and columns are reordered (or a subset), so that positions in
+	 * {@link #getColtMatrix()} aren't the same as the row and column numbers of this matrix.
+	 */
+	public boolean isIndexed() {
+		return index != null;
+	}
+
+	/**
 	 * Debugging routine to print out information about a matrix
 	 *
 	 * @param matrix the matrix we're going to print out information about

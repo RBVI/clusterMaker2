@@ -176,15 +176,18 @@ public abstract class AbstractNetworkClusterer extends AbstractClusterAlgorithm 
 
 		// Adding a column per node by the clusterAttributeName, which will store a list of all the clusters to which the node belongs
 		List<CyNode> nodeList = network.getNodeList();
+		Map<CyNode, List<Integer>> nodeClusters = new HashMap<>();
+		for(FuzzyNodeCluster cluster : clusters){
+			for(CyNode node: cluster){
+				if(cluster.getMembership(node) != null){
+					nodeClusters.computeIfAbsent(node, n -> new ArrayList<Integer>()).add(cluster.getClusterNumber());
+				}
+			}
+		}
 
 		for(int i = 0; i < nodeList.size(); i++ ){
 			CyNode node = nodeList.get(i);
-			List<Integer> listOfClusters = new ArrayList<Integer>();
-			for(FuzzyNodeCluster cluster : clusters){
-				if(cluster.getMembership(node) != null){
-					listOfClusters.add(cluster.getClusterNumber());
-				}
-			}
+			List<Integer> listOfClusters = nodeClusters.getOrDefault(node, new ArrayList<Integer>());
 			ModelUtils.createAndSetLocal(network, node, clusterAttributeName, listOfClusters , List.class, Integer.class);
 
 		}

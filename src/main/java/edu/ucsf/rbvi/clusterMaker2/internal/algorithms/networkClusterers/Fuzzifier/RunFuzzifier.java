@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.lang.Math;
+import java.util.stream.IntStream;
 
 import org.cytoscape.model.CyColumn;
 import org.cytoscape.model.CyEdge;
@@ -31,10 +32,13 @@ import org.cytoscape.work.TaskMonitor;
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.FuzzyNodeCluster;
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.NodeCluster;
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.DistanceMatrix;
+import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.matrix.ColtMatrix;
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.matrix.CyMatrixFactory;
 import edu.ucsf.rbvi.clusterMaker2.internal.api.CyMatrix;
 
 import cern.colt.function.tdouble.IntIntDoubleFunction;
+import cern.colt.list.tdouble.DoubleArrayList;
+import cern.colt.list.tint.IntArrayList;
 import cern.colt.matrix.tdouble.DoubleFactory2D;
 import cern.colt.matrix.tdouble.DoubleMatrix1D;
 import cern.colt.matrix.tdouble.DoubleMatrix2D;
@@ -128,213 +132,213 @@ public class RunFuzzifier {
      *               term12 = sum12 / n1
      *               result_squared = term12 - term1
      *               dist[node, group] = sqrt(result_sqared)
+     *
+     * Only the non-zero entries of the matrix (the edges) are read.  A node can only be closer
+     * than 0 to a group's centroid if sum12 > 0, i.e. if it has an edge to the group, so the
+     * other groups are left out.  The entries are added in the same order as before (members in
+     * cluster order, groups in number order), so the results don't change.
      */
 
 		long startTime = System.currentTimeMillis();
 		int nelements = distanceMatrix.nRows();
 		nodeList = distanceMatrix.getRowNodes();
-    int max_cluster = Math.max(NodeCluster.getMaxClusterNumber(), number_clusters);
+		int max_cluster = Math.max(NodeCluster.getMaxClusterNumber(), number_clusters);
 
-		//Matrix to store the temporary cluster membership values of elements 
-		double [][] clusterMemberships = new double[nelements][max_cluster];
+		monitor.showMessage(TaskMonitor.Level.INFO, "Calculating distances");
 
-		//Initializing all membership values to NaN
-		for (int i = 0; i < nelements; i++){
-			for (int j = 0; j < max_cluster; j++){
-				clusterMemberships[i][j] = Double.NaN;
+		Map<CyNode, Integer> nodeIndex = new HashMap<>(nelements*2);
+		for (int i = 0; i < nelements; i++)
+			nodeIndex.put(nodeList.get(i), i);
+
+		// The group each node is in, and its position in that group (the order members are added in)
+		int[] groupOf = new int[nelements];
+		int[] positionOf = new int[nelements];
+		Arrays.fill(groupOf, -1);
+		int[] group_sizes = new int[max_cluster];
+		int[][] members = new int[max_cluster][];
+		for (NodeCluster cluster: clusters) {
+			int group = cluster.getClusterNumber()-1;
+			int[] m = new int[cluster.size()];
+			int n = 0;
+			for (CyNode node: cluster) {
+				Integer index = nodeIndex.get(node);
+				if (index == null) continue; // Not in the matrix (e.g. not selected)
+				groupOf[index] = group;
+				positionOf[index] = n;
+				m[n++] = index;
+			}
+			members[group] = Arrays.copyOf(m, n);
+			group_sizes[group] = n;
+		}
+
+		// The squared non-zero values of each row, sorted by the group and position of their column
+		int[][] rowColumns = new int[nelements][];
+		double[][] rowValues = new double[nelements][];
+		getSortedRows(groupOf, positionOf, rowColumns, rowValues);
+		if (canceled) return null;
+
+		// For each cluster, sum up the squared distances between its members
+		double[] within_group_sums = new double[max_cluster];
+		for (int group = 0; group < max_cluster; group++) {
+			if (members[group] == null) continue;
+			double sum = 0.0d;
+			for (int a: members[group]) {
+				int[] cols = rowColumns[a];
+				double[] vals = rowValues[a];
+				for (int k = 0; k < cols.length; k++) {
+					int b = cols[k];
+					if (groupOf[b] == group && positionOf[b] > positionOf[a])
+						sum += vals[k];
+				}
+			}
+			within_group_sums[group] = sum;
+		}
+
+		// For each node, the distance to the centroid of each group it has an edge to, then the
+		// proportional membership: the distances normalized so that they sum to 1.0
+		int[][] nodeGroups = new int[nelements][];
+		double[][] nodeMemberships = new double[nelements][];
+		IntStream.range(0, nelements).parallel().forEach(node -> {
+			if (canceled) return;
+			int[] cols = rowColumns[node];
+			double[] vals = rowValues[node];
+			int[] groups = new int[cols.length];
+			double[] distances = new double[cols.length];
+			int count = 0;
+			int k = 0;
+			while (k < cols.length) {
+				int group = groupOf[cols[k]];
+				double sum12 = 0.0d;
+				for (; k < cols.length && groupOf[cols[k]] == group; k++)
+					sum12 += vals[k];
+				if (group < 0) continue;
+				int n1 = group_sizes[group];
+				double sum1 = within_group_sums[group];
+				if (sum1 == 0.0d)
+					continue;
+				double term1 = sum1 / Math.pow(n1, 2);
+				double term12 = sum12 / n1;
+				double result_squared = term12 - term1;
+				if (result_squared > 0.0d) {
+					groups[count] = group;
+					distances[count++] = Math.sqrt(result_squared);
+				}
+			}
+			double sum = 0.0d;
+			for (int i = 0; i < count; i++)
+				sum += distances[i];
+			for (int i = 0; i < count; i++)
+				distances[i] = distances[i]/sum;
+			nodeGroups[node] = Arrays.copyOf(groups, count);
+			nodeMemberships[node] = Arrays.copyOf(distances, count);
+		});
+		if (canceled) return null;
+
+		long algTime = System.currentTimeMillis()-startTime;
+		System.out.println("Algorithm took "+((double)algTime)/1000.0+" seconds");
+
+		monitor.showMessage(TaskMonitor.Level.INFO, "Making cluster map");
+
+		// Adding the nodes which have memberships greater than the threshold to fuzzy node clusters
+		List<List<CyNode>> fuzzyNodeLists = new ArrayList<>(max_cluster);
+		List<HashMap<CyNode, Double>> membershipMaps = new ArrayList<>(max_cluster);
+		for (int i = 0; i < max_cluster; i++) {
+			fuzzyNodeLists.add(new ArrayList<CyNode>());
+			membershipMaps.add(new HashMap<CyNode, Double>());
+		}
+		for (int node_index = 0; node_index < nelements; node_index++) {
+			CyNode node = nodeList.get(node_index);
+			Integer base = baseMembership.get(node);
+			for (int k = 0; k < nodeGroups[node_index].length; k++) {
+				int group = nodeGroups[node_index][k];
+				double v = nodeMemberships[node_index][k];
+				// Members of the base cluster are always part of this fuzzy cluster
+				if (v > membershipThreshold || (base != null && base == group)) {
+					fuzzyNodeLists.get(group).add(node);
+					membershipMaps.get(group).put(node, v);
+				}
 			}
 		}
 
-    monitor.showMessage(TaskMonitor.Level.INFO, "Calculating distances");
-
-    CyMatrix d2 = distanceMatrix.copy();
-    // System.out.println(d2.printMatrix());
-    d2.ops().powScalar(2);
-    // System.out.println(d2.printMatrix());
-    List<NodeCluster> group_items = clusters;
-
-    int[] group_sizes = get_sizes(group_items);
-    // for (int i = 0; i < group_sizes.length; i++) { System.out.println("Group "+i+" has "+group_sizes[i]+" elements"); }
-    double[] within_group_sums = get_sums(d2, group_items);
-    // for (int i = 0; i < within_group_sums.length; i++) { System.out.println("Group "+i+" has sum "+within_group_sums[i]); }
-    boolean watch = false;
-    for (CyNode node: nodeList) {
-      /* Debugging
-      if (node.getSUID() == 5705)
-        watch = true;
-      else
-        watch = false;
-      */
-      // This part can be done in parallel
-      // get_distance(d2, node_index, group, group_size, clusterMemberships)
-      // clusterMemberships needs to be in a critical section.
-      for (NodeCluster idx1: group_items) {
-        int group = idx1.getClusterNumber()-1;
-        if (watch) System.out.println("group = "+group);
-        int n1 = group_sizes[group];
-        double sum1 = within_group_sums[group];
-        if (sum1 == 0.0d) 
-          continue;
-        double sum12 = get_sum(d2, idx1, node, watch);
-        if (watch) System.out.println("sum12 = "+sum12);
-        double term1 = sum1 / Math.pow(n1, 2);
-        if (watch) System.out.println("term1 = "+term1);
-        double term12 = sum12 / n1;
-        if (watch) System.out.println("term12 = "+term12);
-        double result_squared = term12 - term1;
-        // clusterMemberships[nodeList.indexOf(node)][group] = result_squared;
-        if (watch) System.out.println("result_squared = "+result_squared);
-        if (result_squared > 0.0d) {
-          clusterMemberships[nodeList.indexOf(node)][group] = Math.sqrt(result_squared);
-          if (watch) System.out.println("result = "+Math.sqrt(result_squared));
-          // System.out.println("Node "+node+" is "+clusterMemberships[nodeList.indexOf(node)][group]+" away from group "+group);
-        } else {
-          clusterMemberships[nodeList.indexOf(node)][group] = Double.NaN;
-        }
-      }
-    }
-
-    long algTime = System.currentTimeMillis()-startTime;
-    System.out.println("Algorithm took "+((double)algTime)/1000.0+" seconds");
-
-    monitor.showMessage(TaskMonitor.Level.INFO, "Assigning fuzzy membership");
-
-    // OK, at this point, we have a matrix with the squared distance from each node to the
-    // the centroid of each cluster.  Now, we need to calculate the proportional
-    // membership, which we do by normalizing all of the distances so that they sum to 1.0
-    for (int node_index = 0; node_index< nelements; node_index++) {
-      double sum = 0.0d;
-      // System.out.println("Node: "+nodeList.get(node_index));
-      for (int cluster_index = 0; cluster_index < max_cluster; cluster_index++) {
-        double v = clusterMemberships[node_index][cluster_index];
-        if (Double.isNaN(v))
-          continue;
-        sum += v;
-      }
-      // System.out.println("Node "+nodeList.get(node_index)+" distances sum to "+sum);
-      for (int cluster_index = 0; cluster_index < max_cluster; cluster_index++) {
-        double v = clusterMemberships[node_index][cluster_index];
-        if (Double.isNaN(v))
-          continue;
-        CyNode node = nodeList.get(node_index);
-        if (sum == 0.0)
-          v = 1.0;
-        else
-          v = v/sum;
-        // if (v < 1.0)
-        //   v = 1.0 - v;
-        clusterMemberships[node_index][cluster_index] = v;
-        // System.out.println("Node "+nodeList.get(node_index)+" is "+clusterMemberships[node_index][cluster_index]+" away from group "+cluster_index);
-      }
-    }
-
-    /*
-    long assignTime = System.currentTimeMillis()-algTime;
-    System.out.println("Assigning clusters took "+((double)assignTime)/1000.0+" seconds");
-    */
-
-    monitor.showMessage(TaskMonitor.Level.INFO, "Making cluster map");
-
-		HashMap <CyNode, double[]> membershipMap = createMembershipMap(clusterMemberships);
-
 		List<FuzzyNodeCluster> fuzzyClusters = new ArrayList<FuzzyNodeCluster>();
+		for (int i = 0 ; i < max_cluster; i++) {
+			if (fuzzyNodeLists.get(i).size() < context.minClusterSize) 
+				continue;
 
-		// Adding the nodes which have memberships greater than the threshold to fuzzy node clusters
-		List<CyNode> fuzzyNodeList;
-		for(int i = 0 ; i < max_cluster; i++){
-			fuzzyNodeList = new ArrayList<CyNode>();
-			HashMap<CyNode, Double> clusterMembershipMap = new HashMap<CyNode, Double>();
-			for( int node_index = 0; node_index < nodeList.size(); node_index++) {
-        CyNode node = nodeList.get(node_index);
-        double v = clusterMemberships[node_index][i];
-				if (!Double.isNaN(v) && v > membershipThreshold) {
-					fuzzyNodeList.add(node);
-					clusterMembershipMap.put(node, v);
-				} else if (!Double.isNaN(v) && baseMembership.containsKey(node) && baseMembership.get(node) == i) {
-          // Force this to be part of this fuzzy cluster if it's part of the base cluster
-					fuzzyNodeList.add(node);
-					clusterMembershipMap.put(node, v);
-        }
-			}
-
-      if (fuzzyNodeList.size() < context.minClusterSize) 
-        continue;
-
-			FuzzyNodeCluster fCluster = new FuzzyNodeCluster(fuzzyNodeList,clusterMembershipMap);
-      fCluster.setClusterNumber(i+1); // This will number this the same as the corresponding source cluster
+			FuzzyNodeCluster fCluster = new FuzzyNodeCluster(fuzzyNodeLists.get(i), membershipMaps.get(i));
+			fCluster.setClusterNumber(i+1); // This will number this the same as the corresponding source cluster
 			fuzzyClusters.add(fCluster);
 		}
 
-    long totalTime = System.currentTimeMillis()-startTime;
-    System.out.println("Total time: "+((double)totalTime)/1000.0+" seconds");
+		long totalTime = System.currentTimeMillis()-startTime;
+		System.out.println("Total time: "+((double)totalTime)/1000.0+" seconds");
 
 		return fuzzyClusters;
-
 	}
 
-  private double get_sum(CyMatrix d2, NodeCluster cluster, CyNode node, boolean watch) {
-    int n_index = nodeList.indexOf(node);
-    if (watch) System.out.println("n_index = "+n_index);
-    double sum = 0.0d;
-    for (CyNode c_node: cluster) {
-      int c_index = nodeList.indexOf(c_node);
-      if (watch) System.out.println("c_index = "+c_index+" node = "+c_node);
-      if (watch) System.out.println("distance = "+d2.doubleValue(n_index, c_index)+" weight = "+(1/d2.doubleValue(n_index, c_index)));
-      sum += d2.doubleValue(n_index,c_index);
-    }
+	/**
+	 * Get the squared non-zero values of each row of the distance matrix, with their columns,
+	 * sorted by the group of the column and then the column's position in that group.  Columns
+	 * that aren't in a group come first.
+	 */
+	private void getSortedRows(int[] groupOf, int[] positionOf, int[][] rowColumns, double[][] rowValues) {
+		int nelements = rowColumns.length;
+		int[] rowCounts = new int[nelements];
+		IntArrayList rowList = new IntArrayList();
+		IntArrayList columnList = new IntArrayList();
+		DoubleArrayList valueList = new DoubleArrayList();
+		if (distanceMatrix instanceof ColtMatrix && !((ColtMatrix)distanceMatrix).isIndexed()) {
+			// Sparse: only look at the values that were set.  (getNonZeros() would look at every cell.)
+			((ColtMatrix)distanceMatrix).getColtMatrix().forEachNonZero((row, col, v) -> {
+				synchronized (rowList) {
+					rowList.add(row); columnList.add(col); valueList.add(v);
+				}
+				return v; // Unchanged
+			});
+		} else {
+			for (int row = 0; row < nelements; row++) {
+				for (int col = 0; col < distanceMatrix.nColumns(); col++) {
+					double v = distanceMatrix.doubleValue(row, col);
+					if (v != 0.0d) {
+						rowList.add(row); columnList.add(col); valueList.add(v);
+					}
+				}
+			}
+		}
 
-    return sum;
-  }
+		int nValues = rowList.size();
+		for (int i = 0; i < nValues; i++)
+			rowCounts[rowList.getQuick(i)]++;
+		for (int row = 0; row < nelements; row++) {
+			rowColumns[row] = new int[rowCounts[row]];
+			rowValues[row] = new double[rowCounts[row]];
+			rowCounts[row] = 0;
+		}
+		for (int i = 0; i < nValues; i++) {
+			int row = rowList.getQuick(i);
+			int k = rowCounts[row]++;
+			rowColumns[row][k] = columnList.getQuick(i);
+			double v = valueList.getQuick(i);
+			rowValues[row][k] = v*v;
+		}
 
-  private int[] get_sizes(List<NodeCluster> group_items) {
-    int[] sizes = new int[NodeCluster.getMaxClusterNumber()];
-    for (NodeCluster c: group_items) {
-      sizes[c.getClusterNumber()-1] = c.size();
-    }
-    return sizes;
-  }
-
-  // For each cluster, sum up the distances
-  private double[] get_sums(CyMatrix d2, List<NodeCluster> group_items) {
-    double[] sums = new double[NodeCluster.getMaxClusterNumber()];
-    List<CyNode> nodes = d2.getRowNodes();
-
-    for (NodeCluster c: group_items) {
-      int cluster_number = c.getClusterNumber()-1;
-      sums[cluster_number] = 0.0d;
-
-      int[] node_indices = node_index(c, nodes);
-      if (node_indices == null) 
-        continue;
-
-      for (int i = 0; i < node_indices.length; i++) {
-        for (int j = i+1; j < node_indices.length; j++) {
-          sums[cluster_number] += d2.doubleValue(node_indices[i], node_indices[j]);
-        }
-      }
-    }
-    return sums;
-  }
-
-  private int[] node_index(NodeCluster c, List<CyNode>nodes) {
-    int[] indices = new int[c.size()];
-    int index = 0;
-    /*
-    System.out.print("cluster number: "+c.getClusterNumber()+", nodes = [");
-    for (CyNode n: nodes) {System.out.print(n+",");}
-    System.out.println("]");
-    */
-    for (CyNode n: c) {
-      int nodeid = nodes.indexOf(n);
-      if (nodeid >= 0) {
-        // System.out.println("n = "+n+", index(n) = "+nodes.indexOf(n));
-        indices[index++] = nodes.indexOf(n);
-      }
-    }
-    if (index == 0) return null;
-
-    return Arrays.copyOf(indices, index);
-  }
+		Comparator<Integer> order = Comparator.<Integer>comparingInt(c -> groupOf[c]).thenComparingInt(c -> positionOf[c]);
+		IntStream.range(0, nelements).parallel().forEach(row -> {
+			int[] cols = rowColumns[row];
+			double[] vals = rowValues[row];
+			Integer[] sorted = new Integer[cols.length];
+			for (int k = 0; k < cols.length; k++) sorted[k] = k;
+			Arrays.sort(sorted, (a, b) -> order.compare(cols[a], cols[b]));
+			int[] newCols = new int[cols.length];
+			double[] newVals = new double[cols.length];
+			for (int k = 0; k < cols.length; k++) {
+				newCols[k] = cols[sorted[k]];
+				newVals[k] = vals[sorted[k]];
+			}
+			rowColumns[row] = newCols;
+			rowValues[row] = newVals;
+		});
+	}
 
 	/**
 	 * Creates a Map from nodes to their respective membership arrays

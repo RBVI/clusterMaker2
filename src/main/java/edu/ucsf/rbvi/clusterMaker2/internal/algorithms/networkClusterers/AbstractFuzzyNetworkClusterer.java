@@ -52,17 +52,24 @@ public abstract class AbstractFuzzyNetworkClusterer extends AbstractNetworkClust
       }
 		}
 
+		// Columns left from an earlier run are replaced, so they only have this run's values
 		for(FuzzyNodeCluster cluster : clusters){
-			if(fuzzyClusterTable.getColumn("Cluster_"+cluster.getClusterNumber()) == null){
-				fuzzyClusterTable.createColumn("Cluster_"+cluster.getClusterNumber(), Double.class, false);
-			}
+			String column = "Cluster_"+cluster.getClusterNumber();
+			if(fuzzyClusterTable.getColumn(column) != null)
+				fuzzyClusterTable.deleteColumn(column);
+			fuzzyClusterTable.createColumn(column, Double.class, false);
 		}
 		
-		CyRow tableRow;
-		for(CyNode node: network.getNodeList()){
-			tableRow = fuzzyClusterTable.getRow(node.getSUID());
-			for(FuzzyNodeCluster cluster : clusters){
-				tableRow.set("Cluster_"+cluster.getClusterNumber(), cluster.getMembership(node));
+		// Every node has a row, but only its memberships are set: setting every node in every
+		// cluster takes far too long when there are thousands of clusters
+		for(CyNode node: network.getNodeList())
+			fuzzyClusterTable.getRow(node.getSUID());
+		for(FuzzyNodeCluster cluster : clusters){
+			String column = "Cluster_"+cluster.getClusterNumber();
+			for(CyNode node: cluster){
+				Double membership = cluster.getMembership(node);
+				if (membership != null)
+					fuzzyClusterTable.getRow(node.getSUID()).set(column, membership);
 			}
 		}
 		

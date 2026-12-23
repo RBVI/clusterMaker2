@@ -133,7 +133,8 @@ public class Fuzzifier extends AbstractFuzzyNetworkClusterer{
 
 		CyTable nodeAttributes = network.getDefaultNodeTable();
 
-		CyMatrix distanceMatrix = context.edgeAttributeHandler.getMatrix();
+		// Sparse, because only the edges are used, and a dense matrix needs n^2 memory
+		CyMatrix distanceMatrix = context.edgeAttributeHandler.getSparseMatrix();
 		if (distanceMatrix == null) {
 			monitor.showMessage(TaskMonitor.Level.ERROR, "Can't get distance matrix: no attribute value?");
 			return;

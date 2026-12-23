@@ -2,6 +2,9 @@
 
 ## 2.4.1
 
+* **Fuzzifier**: much faster, with the same results. A network with 4,000 nodes took 111 s and now takes 0.25 s; one with 100,000 nodes takes about 3 s. It also needs much less memory, because it only reads the edges.
+* **Fuzzifier**: with "Use only selected nodes", cluster members that aren't selected are now left out of the calculation. Before, they gave wrong distances.
+* **Fuzzifier and fuzzy c-means commands**: the JSON result no longer fails with an error when cluster numbers have gaps.
 * Updated the iText library, which writes PDF files, to 5.5.13.3, and removed the unused commons-io library. Both had known security problems, in parts that clusterMaker2 doesn't use.
 
 ## 2.4.0

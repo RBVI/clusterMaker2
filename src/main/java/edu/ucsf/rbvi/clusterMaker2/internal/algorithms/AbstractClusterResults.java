@@ -223,16 +223,17 @@ public class AbstractClusterResults implements ClusterResults {
 	}
 
 	private String getClusterList() {
-		String restStr = "";
 		if (clusters == null || clusters.size() == 0) return "";
-		restStr += getCluster(clusters.get(0));
+		StringBuilder restStr = new StringBuilder(getCluster(clusters.get(0), 0));
 		for (int cluster=1; cluster < clusters.size(); cluster++) {
-			restStr += ","+getCluster(clusters.get(cluster));
+			restStr.append(",").append(getCluster(clusters.get(cluster), cluster));
 		}
-		return restStr;
+		return restStr.toString();
 	}
 
-	private String getCluster(NodeCluster cluster) {
+	// index is the cluster's position in the list.  Cluster numbers can have gaps (e.g. the fuzzifier
+	// keeps the numbers of the clusters it started from), but modularityList is in list order.
+	private String getCluster(NodeCluster cluster, int index) {
 		String restStr = "";
 		restStr += "{\"clusterNumber\": "+cluster.getClusterNumber()+",";
 		if (cluster.hasScore()) {
@@ -242,14 +243,12 @@ public class AbstractClusterResults implements ClusterResults {
 			restStr += "\"clusterRank\": "+cluster.getRank()+",";
 			restStr += "\"clusterRankScore\": "+cluster.getRankScore()+",";
 		}
-		restStr += "\"modularity\": "+modularityList.get(cluster.getClusterNumber()-1)+",";
-		restStr += "\"nodes\":";
-		restStr += "["+getNode(0, cluster);
+		restStr += "\"modularity\": "+modularityList.get(index)+",";
+		StringBuilder nodes = new StringBuilder(restStr).append("\"nodes\":[").append(getNode(0, cluster));
 		for (int node = 1; node < cluster.size(); node++) {
-			restStr += ","+getNode(node, cluster);
+			nodes.append(",").append(getNode(node, cluster));
 		}
-		restStr += "]}\n";
-		return restStr;
+		return nodes.append("]}\n").toString();
 	}
 
 	private String getNode(int index, NodeCluster cluster) {
