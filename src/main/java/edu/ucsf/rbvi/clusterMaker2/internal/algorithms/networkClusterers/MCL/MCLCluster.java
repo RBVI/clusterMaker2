@@ -62,7 +62,8 @@ public class MCLCluster extends AbstractNetworkClusterer   {
 
 		NodeCluster.init();
 
-		CyMatrix matrix = context.edgeAttributeHandler.getMatrix();
+		// MCL only needs the edges, and a dense matrix of a large network doesn't fit in memory
+		CyMatrix matrix = context.edgeAttributeHandler.getSparseMatrix();
 
 		if (matrix == null) {
 			monitor.showMessage(TaskMonitor.Level.ERROR,"Can't get distance matrix: no attribute value?");

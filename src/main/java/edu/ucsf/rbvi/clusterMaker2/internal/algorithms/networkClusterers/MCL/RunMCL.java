@@ -103,7 +103,8 @@ public class RunMCL {
 			residual = newResidual;
 
 			monitor.showMessage(TaskMonitor.Level.INFO,"Iteration "+(i+1)+" took "
-			                    +(System.currentTimeMillis()-t)+"ms.  Residual="+residual);
+			                    +(System.currentTimeMillis()-t)+"ms.  Residual="+residual
+			                    +", non-zero cells="+matrix.getNonZeroCount());
 		}
 		return matrix;
 	}
