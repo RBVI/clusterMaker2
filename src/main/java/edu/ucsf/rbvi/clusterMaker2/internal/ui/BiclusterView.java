@@ -31,6 +31,7 @@ import org.cytoscape.model.events.RowsSetEvent;
 import org.cytoscape.model.events.RowsSetListener;
 import org.cytoscape.property.CyProperty;
 import org.cytoscape.view.model.CyNetworkView;
+import org.cytoscape.view.model.CyNetworkViewManager;
 import org.cytoscape.work.ContainsTunables;
 import org.cytoscape.work.ObservableTask;
 import org.cytoscape.work.ProvidesTitle;
@@ -114,11 +115,24 @@ public class BiclusterView extends TreeView implements ObservableTask {
 	public ClusterResults getResults() { return null; }
 	
 	public void run(TaskMonitor monitor) {
-		if (clusterAttribute == null)
-			return;
 		monitor.setTitle("Creating heat map");
-		myNetwork = manager.getNetwork();
-		myView = manager.getNetworkView();
+		if (network != null) {
+			myNetwork = network;
+			java.util.Collection<CyNetworkView> views =
+				manager.getService(CyNetworkViewManager.class).getNetworkViews(network);
+			myView = views.isEmpty() ? null : views.iterator().next();
+		} else {
+			myNetwork = manager.getNetwork();
+			myView = manager.getNetworkView();
+		}
+		if (myNetwork == null ||
+		    !ModelUtils.hasAttribute(myNetwork, myNetwork, ClusterManager.NODE_ORDER_ATTRIBUTE) ||
+		    !ModelUtils.hasAttribute(myNetwork, myNetwork, ClusterManager.ARRAY_ORDER_ATTRIBUTE)) {
+			monitor.showMessage(TaskMonitor.Level.ERROR, "No bicluster results to show");
+			return;
+		}
+		clusterAttribute = myNetwork.getRow(myNetwork, CyNetwork.LOCAL_ATTRS).
+		                     get(ClusterManager.CLUSTER_ATTRIBUTE, String.class);
 		this.monitor = monitor;
 		// Sanity check
 		if (isAvailable()) {
@@ -350,8 +364,9 @@ public class BiclusterView extends TreeView implements ObservableTask {
 			String type = network.getRow(network).get(ClusterManager.CLUSTER_TYPE_ATTRIBUTE, String.class);
 			// System.out.println("CLUSTER_TYPE_ATTRIBUTE = "+type);
 			if (!type.equals("BicFinder") &&
-			    !type.equals("BiMine") &&
-			    !type.equals("ccbicluster"))
+			    !type.equals("bimine") &&
+			    !type.equals("ccbicluster") &&
+			    !type.equals("spectralbicluster"))
 				return false;
 		}
 

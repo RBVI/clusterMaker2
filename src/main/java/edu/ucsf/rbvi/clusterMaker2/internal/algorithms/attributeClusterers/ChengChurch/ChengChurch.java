@@ -24,6 +24,7 @@ import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.attributeClusterers.Abstr
 import edu.ucsf.rbvi.clusterMaker2.internal.api.ClusterManager;
 import edu.ucsf.rbvi.clusterMaker2.internal.api.ClusterViz;
 import edu.ucsf.rbvi.clusterMaker2.internal.api.CyMatrix;
+import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.attributeClusterers.BiclusterUtils;
 import edu.ucsf.rbvi.clusterMaker2.internal.ui.BiclusterView;
 import edu.ucsf.rbvi.clusterMaker2.internal.utils.ModelUtils;
 
@@ -62,6 +63,26 @@ public class ChengChurch extends AbstractAttributeClusterer {
 		return null;
 	}
 	
+	private RunChengChurch algorithm = null;
+
+	@Override
+	public void cancel() {
+		super.cancel();
+		if (algorithm != null) algorithm.cancel();
+	}
+
+	@Override
+	public List<Class<?>> getResultClasses() {
+		return java.util.Arrays.asList(org.cytoscape.work.json.JSONResult.class, String.class);
+	}
+
+	@Override
+	public <R> R getResults(Class<? extends R> type) {
+		if (algorithm == null || algorithm.getClusterNodes() == null)
+			return BiclusterUtils.getResults(type, network, null, null);
+		return BiclusterUtils.getResults(type, network, algorithm.getClusterNodes(), algorithm.getClusterAttrs());
+	}
+
 	public void run(TaskMonitor monitor){
 		
 		this.monitor = monitor;
@@ -115,13 +136,14 @@ public class ChengChurch extends AbstractAttributeClusterer {
 		
 		
 		// Create a new clusterer
-		RunChengChurch algorithm = new RunChengChurch(network, attributeArray, monitor, context);
+		algorithm = new RunChengChurch(network, attributeArray, monitor, context);
 
 		String resultsString = "ChengChurch results:";
 
 		// Cluster the nodes
 		monitor.setStatusMessage("Clustering nodes");
 		Integer[] rowOrder = algorithm.cluster(false);
+		if (rowOrder == null || cancelled) return;
 
 		CyMatrix biclusterMatrix = algorithm.getBiclusterMatrix();
 
@@ -130,7 +152,8 @@ public class ChengChurch extends AbstractAttributeClusterer {
 		                 algorithm.getBiclusterMatrix());
 
 		// Build our attribute clustesrs
-		List<String> arrayList = buildClusterHeaders(algorithm.getColClustersArray(), algorithm.getBiclusterMatrix(), true);
+		List<String> arrayList = BiclusterUtils.clusterHeaders(algorithm.getColClustersArray(),
+		                                                       biclusterMatrix.getColumnLabels());
     ModelUtils.createAndSetLocal(network, network, ClusterManager.CLUSTER_ATTR_ATTRIBUTE,
                     arrayList, List.class, String.class);
 

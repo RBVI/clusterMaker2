@@ -5,6 +5,9 @@ import edu.ucsf.rbvi.clusterMaker2.internal.utils.remoteUtils.ClusterJobExecutio
 // Java imports
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.attributeClusterers.AttributeClusterTaskFactory;
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.attributeClusterers.ChengChurch.ChengChurchTaskFactory;
+import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.attributeClusterers.SpectralBicluster.SpectralBiclusterTaskFactory;
+import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.attributeClusterers.BiMine.BiMineTaskFactory;
+import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.attributeClusterers.BicFinder.BicFinderTaskFactory;
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.attributeClusterers.DBSCAN.DBSCANTaskFactory;
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.attributeClusterers.autosome.AutoSOMETaskFactory;
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.attributeClusterers.featureVector.FeatureVectorTaskFactory;
@@ -163,16 +166,15 @@ public class CyActivator extends AbstractCyActivator {
     //                 ClusterTaskFactory.class, new Properties());
 		// registerService(bc, new DBSCANTaskFactory(clusterManager),
     //            ClusterTaskFactory.class, new Properties());
-		/*
-		 * Hold off on these until we get improve the performance sufficiently
-		 * to allow them to be useful
-		 */
-		//registerService(bc, new BicFinderTaskFactory(clusterManager),
-    //           ClusterTaskFactory.class, new Properties());
-		// registerService(bc, new BiMineTaskFactory(clusterManager),
-    //             ClusterTaskFactory.class, new Properties());
-		// registerService(bc, new ChengChurchTaskFactory(clusterManager),
-    //                 ClusterTaskFactory.class, new Properties());
+		// Biclusterers
+		registerService(bc, new BicFinderTaskFactory(clusterManager),
+		                ClusterTaskFactory.class, new Properties());
+		registerService(bc, new BiMineTaskFactory(clusterManager),
+		                ClusterTaskFactory.class, new Properties());
+		registerService(bc, new ChengChurchTaskFactory(clusterManager),
+		                ClusterTaskFactory.class, new Properties());
+		registerService(bc, new SpectralBiclusterTaskFactory(clusterManager),
+		                ClusterTaskFactory.class, new Properties());
 
 		// Network clusterers
 		registerService(bc, new NetworkClusterTaskFactory(clusterManager),
@@ -248,8 +250,8 @@ public class CyActivator extends AbstractCyActivator {
 		                new Properties());
 		registerService(bc, new KnnViewTaskFactory(clusterManager), ClusterVizFactory.class,
 		                new Properties());
-		// registerService(bc, new BiclusterViewTaskFactory(clusterManager), ClusterVizFactory.class,
-		//                 new Properties());
+		registerService(bc, new BiclusterViewTaskFactory(clusterManager), ClusterVizFactory.class,
+		                new Properties());
 		registerService(bc, new TreeViewTaskFactory(clusterManager), ClusterVizFactory.class,
 		                new Properties());
 		registerService(bc, new CreateResultsPanelTaskFactory(clusterManager,true), 

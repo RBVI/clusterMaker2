@@ -2,6 +2,12 @@
 
 ## 2.4.1
 
+* **Biclustering is back**, with four algorithms: Cheng & Church, BiMine, BicFinder and the new spectral biclustering. The first three had been turned off since 2017 because they were too slow; they are now much faster and give correct results.
+  * **Spectral biclustering** (new, after Kluger et al., 2003) divides the nodes into groups and the columns into groups, so that each pair forms a bicluster. Its results match scikit-learn's. It handles 20,000 nodes and 50 columns in about 3 s.
+  * **Speed**: BicFinder on 1,000 rows went from over 200 s to under a second, and Cheng & Church on 10,000 rows from 179 s to 22 s.
+  * **Fixes**: BiMine and BicFinder computed Spearman correlations wrongly; "Use only selected nodes" was ignored by all three; Cheng & Church filled missing values with 0 and gave different results each run; BiMine put every node in cluster 0 and reported single nodes as biclusters.
+  * **BiMine** has a new setting, "Minimum number of columns in a bicluster" (default 3), and stops with a message instead of running out of memory when there are too many candidates.
+  * **Heat map**: each bicluster's nodes are shown against its columns as a block, with every value filled in, so the biclusters stand out from the values around them. The bicluster commands now also return their biclusters as JSON.
 * **Fuzzifier**: much faster, with the same results. A network with 4,000 nodes took 111 s and now takes 0.25 s; one with 100,000 nodes takes about 3 s. It also needs much less memory, because it only reads the edges.
 * **Fuzzifier**: with "Use only selected nodes", cluster members that aren't selected are now left out of the calculation. Before, they gave wrong distances.
 * **Fuzzifier and fuzzy c-means commands**: the JSON result no longer fails with an error when cluster numbers have gaps.

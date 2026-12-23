@@ -65,6 +65,9 @@ public class BicFinderContext {
 		params.add("edgeAttribute="+attributeList.getEdgeAttribute());
 		params.add("selectedOnly="+selectedOnly);
 		params.add("createGroups="+createGroups);
+		params.add("alpha="+alpha.getValue());
+		params.add("delta="+delta.getValue());
+		params.add("bicluster=true");
 		return params;
 	}
 

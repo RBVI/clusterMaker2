@@ -20,6 +20,7 @@ import org.cytoscape.work.TaskMonitor;
 import org.cytoscape.work.Tunable;
 
 import edu.ucsf.rbvi.clusterMaker2.internal.api.CyMatrix;
+import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.attributeClusterers.BiclusterUtils;
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.attributeClusterers.AbstractAttributeClusterer;
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.attributeClusterers.ChengChurch.ChengChurchContext;
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.attributeClusterers.ChengChurch.RunChengChurch;
@@ -63,6 +64,26 @@ public class BicFinder extends AbstractAttributeClusterer{
 		return null;
 	}
 	
+	private RunBicFinder algorithm = null;
+
+	@Override
+	public void cancel() {
+		super.cancel();
+		if (algorithm != null) algorithm.cancel();
+	}
+
+	@Override
+	public List<Class<?>> getResultClasses() {
+		return java.util.Arrays.asList(org.cytoscape.work.json.JSONResult.class, String.class);
+	}
+
+	@Override
+	public <R> R getResults(Class<? extends R> type) {
+		if (algorithm == null || algorithm.getClusterNodes() == null)
+			return BiclusterUtils.getResults(type, network, null, null);
+		return BiclusterUtils.getResults(type, network, algorithm.getClusterNodes(), algorithm.getClusterAttrs());
+	}
+
 	public void run(TaskMonitor monitor){
 		
 		this.monitor = monitor;
@@ -115,22 +136,31 @@ public class BicFinder extends AbstractAttributeClusterer{
 		resetAttributes(network, SHORTNAME);
 		
 		// Create a new clusterer
-		RunBicFinder algorithm = new RunBicFinder(network, attributeArray, monitor, context);
+		algorithm = new RunBicFinder(network, attributeArray, monitor, context);
 						
 		String resultsString = "BicFinder results:";
 
 		// Cluster the nodes
 		monitor.setStatusMessage("Clustering nodes");
 		Integer[] rowOrder = algorithm.cluster(false);
-		
+		if (rowOrder == null || cancelled) return;
+
 		CyMatrix biclusterMatrix = algorithm.getBiclusterMatrix();
-		int clusters[] = new int[biclusterMatrix.nRows()];
-		
 		createBiclusterGroups(algorithm.getClusterNodes());
-		//createGroups(network,biclusterMatrix,1, clusters, "bicfinder");
-		
 		updateAttributes(network, SHORTNAME, rowOrder, attributeArray, getAttributeList(), 
 		                 algorithm.getBiclusterMatrix());
+		// The heat map shows each bicluster's rows against its own columns, unless there are too
+		// many, when it shows them against all of the columns
+		List<String> params = context.getParams();
+		if (algorithm.getColClustersArray() != null) {
+			ModelUtils.createAndSetLocal(network, network, ClusterManager.CLUSTER_ATTR_ATTRIBUTE,
+			                             BiclusterUtils.clusterHeaders(algorithm.getColClustersArray(),
+			                                                           biclusterMatrix.getColumnLabels()),
+			                             List.class, String.class);
+		} else {
+			params.remove("bicluster=true");
+		}
+		updateParams(network, params);
 		
 		createBiclusterTable(algorithm.getClusterNodes(),algorithm.getClusterAttrs());
 		

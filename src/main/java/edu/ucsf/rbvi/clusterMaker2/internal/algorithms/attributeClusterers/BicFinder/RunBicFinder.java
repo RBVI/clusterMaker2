@@ -1,55 +1,46 @@
 package edu.ucsf.rbvi.clusterMaker2.internal.algorithms.attributeClusterers.BicFinder;
 
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.Comparator;
+import java.util.BitSet;
 import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.stream.IntStream;
 
 import org.cytoscape.model.CyNetwork;
-import org.cytoscape.model.CyNode;
 import org.cytoscape.work.TaskMonitor;
 
-import edu.ucsf.rbvi.clusterMaker2.internal.api.DistanceMetric;
 import edu.ucsf.rbvi.clusterMaker2.internal.api.CyMatrix;
+import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.attributeClusterers.BiclusterUtils;
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.matrix.CyMatrixFactory;
-import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.matrix.MatrixUtils;
-import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.attributeClusterers.BiMine.BETNode;
 
+/**
+ * BicFinder: each row's values are turned into a pattern of rises and falls between neighboring
+ * columns.  Starting from each row, later rows are added in order of how many steps of the
+ * pattern they share with it, as long as the bicluster stays consistent (ACSI, its average
+ * consistency index, is at least alpha) and still has columns in common.  A bicluster is kept
+ * if its rows are correlated (ASR, twice their average Spearman correlation, is at least delta)
+ * and it isn't part of one already kept.
+ *
+ * The patterns are kept as bit sets, so comparing two or three rows takes a few operations.
+ */
 public class RunBicFinder {
-
 	protected CyNetwork network;
 	protected String[] weightAttributes;
-
 	protected CyMatrix matrix;
 	protected CyMatrix biclusterMatrix;
-	protected Double arr[][];
-	protected int[][] discrete_matrix;
-	protected CyMatrix matrix_t;
-
-	protected List<Map<Integer,Integer>> dag;
-	protected List<Map<Integer,List<Boolean>>> csl;
-	protected List<Map<Integer,Map<Integer,Double>>> csi;
-	protected int[] maxCSL;
-
-	protected Double geneRho[][];
-	protected Double conditionRho[][];
-
 	protected int[] clusters;
+	protected int[] colClusters;
 	protected TaskMonitor monitor;
 	protected boolean ignoreMissing = true;
 	protected boolean selectedOnly = false;
 	BicFinderContext context;
 	double alpha;
 	double delta;
-
 	int nelements;
 	int nattrs;
+	private volatile boolean cancelled = false;
+
 	protected Map<Integer,List<Integer>> clusterRows;
 	protected Map<Integer,List<Integer>> clusterCols;
 	protected Map<Integer,List<Long>> clusterNodes;
@@ -58,407 +49,249 @@ public class RunBicFinder {
 	public CyMatrix getMatrix() { return matrix; }
 	public CyMatrix getBiclusterMatrix() { return biclusterMatrix; }
 	public int[] getClustersArray() {return clusters;}
+	/** The bicluster of each column of the bicluster matrix, or null if it has all of the columns */
+	public int[] getColClustersArray() {return colClusters;}
+	public void cancel() { cancelled = true; }
 
 	public RunBicFinder(CyNetwork network, String weightAttributes[],
-            TaskMonitor monitor, BicFinderContext context) {
-		//super(network, weightAttributes, metric, monitor);
+	                    TaskMonitor monitor, BicFinderContext context) {
 		this.network = network;
 		this.weightAttributes = weightAttributes;
 		this.monitor = monitor;
 		this.context = context;
 		this.alpha = context.alpha.getValue();
 		this.delta = context.delta.getValue();
+		this.selectedOnly = context.selectedOnly;
 	}
 
 	public Integer[] cluster(boolean transpose) {
 		// Create the matrix
 		matrix = CyMatrixFactory.makeSmallMatrix(network, weightAttributes, selectedOnly, ignoreMissing, transpose, false);
 		monitor.showMessage(TaskMonitor.Level.INFO,"cluster matrix has "+matrix.nRows()+" rows");
-
-		System.gc();
-		long startTime = System.currentTimeMillis();
-		Runtime rt = Runtime.getRuntime();
-		outputInstrument("Initial", rt);
-
-		// Create a weight vector of all ones (we don't use individual weighting, yet)
-
-		if (monitor != null) 
-			monitor.setStatusMessage("Clustering...");
+		monitor.setStatusMessage("Clustering...");
 
 		nelements = matrix.nRows();
 		nattrs = matrix.nColumns();
+		double[][] data = BiclusterUtils.getData(matrix);
+		Patterns patterns = new Patterns(data, nattrs);
 
-		/*
-		//Generate the transpose matrix for rho calculation 
-		matrix_t = new Matrix(network,nattrs,nelements);
-		for(int i = 0; i < nelements; i++){
-			for(int j = 0; j < nattrs; j++)matrix_t.setValue(j, i, matrix.getValue(i, j));
-		}
-		*/
-		discrete_matrix = getDiscreteMatrix();
+		// Grow a bicluster from each row.  These don't depend on each other.
+		List<Integer>[] rowGenes = new List[nelements];
+		int[][] rowConditions = new int[nelements][];
+		IntStream.range(0, nelements).parallel().forEach(i -> {
+			if (!cancelled)
+				grow(i, patterns, rowGenes, rowConditions);
+		});
+		if (cancelled) return null;
 
-		/* System.out.println("Discrete Matrix:");
-		for(int i = 0;i<nelements;i++){
-			for (int j = 0; j < nattrs-1; j++){
-				System.out.print(discrete_matrix[i][j] +"\t");
-			}
-			System.out.println("");
-		}
-		*/
+		// How correlated each one is (in parallel: this is the slowest part)
+		double[] asr = new double[nelements];
+		IntStream.range(0, nelements).parallel().forEach(i -> {
+			if (!cancelled && rowGenes[i].size() >= 2)
+				asr[i] = BiclusterUtils.asr(data, rowGenes[i], rowConditions[i]);
+		});
+		if (cancelled) return null;
 
-		generateCSL();
-		System.out.println("After CSL");
-		/*
-		generateCSI();
-		System.out.println("After CSI");
-		*/
-		// Should we use a double-double sparse array?  The DAG is just
-		// the upper half of the NxN matrix with the cells containing the
-		// CSL
-		dag = generateDag();
-		System.out.println("After DAG");
-
+		// Keep the ones that are correlated enough, in row order, leaving out any that are part
+		// of one already kept
 		clusterRows = new HashMap<Integer,List<Integer>>();
 		clusterCols = new HashMap<Integer,List<Integer>>();
-
-		System.out.println("Time for setup: "+(System.currentTimeMillis()-startTime)+"ms");
-		outputInstrument("After setup", rt);
-		long sortTimer = 0L;
-		long ACSITimer = 0L;
-		long ASRTimer = 0L;
-
-		// List<Integer> genes = new ArrayList<Integer>();
-		// List<Integer> conditions = new ArrayList<Integer>();
-		// List<Integer> genes_c = new ArrayList<Integer>();
-		// List<Integer> conditions_c = new ArrayList<Integer>();
-		//Iteratively create Biclusters
-		for(int i = 0; i < nelements; i++){
-			// XXX use an array?
-			// genes.clear();
-			// conditions.clear();
-			List<Integer> genes = new ArrayList<Integer>();
-			List<Integer> conditions = new ArrayList<Integer>();
-
-			for(int c = 0; c < nattrs; c++)conditions.add(c);
-
-			long timer = System.currentTimeMillis();
-
-			//Sort the edges leaving ith node according to the number of trues
-			List<Map.Entry<Integer,Integer>> edges = new LinkedList<Map.Entry<Integer,Integer>>(dag.get(i).entrySet());
-			Collections.sort(edges, new Comparator<Map.Entry<Integer,Integer>>() {
-				public int compare(Map.Entry<Integer,Integer> o1, Map.Entry<Integer,Integer> o2) {
-					return o2.getValue().compareTo(o1.getValue());
-				}
-			});
-			sortTimer += System.currentTimeMillis()-timer;
-			// System.out.println("***Sorting Finished***");
-			outputInstrument("Sorting finished", rt);
-			timer = System.currentTimeMillis();
-
-			for (Map.Entry<Integer,Integer> entry: edges){
-				int k = entry.getKey();
-				// System.out.println("i-->k: "+i+"-->"+k+"\n");
-				// genes_c.clear();
-				// conditions_c.clear();
-
-				// genes_c = union(genes,i,k);
-				List<Integer> genes_c = union(genes,Arrays.asList(i,k));
-				List<Integer> conditions_c = intersection(conditions,getCommonConditions(i,k));
-
-				if(conditions_c.size()==0)continue;
-				/*
-				System.out.println("Current Genes:");
-				for(Integer gene: genes_c)System.out.print(gene+",");
-				System.out.println("\nCurrent Conditions:");
-				for(Integer condition: conditions_c)System.out.print(condition+",");
-				System.out.println("");
-				*/
-				double acsi = getACSI(i,genes_c,conditions_c);
-				System.out.println("ACSI:"+acsi);
-
-				if(acsi >= alpha){
-					//Assign bicluster i to current genes and conditions
-					genes = genes_c;
-					conditions = conditions_c;
-				}
+		BiclusterUtils.Kept kept = new BiclusterUtils.Kept(nelements);
+		for (int i = 0; i < nelements; i++) {
+			if (cancelled) return null;
+			List<Integer> genes = rowGenes[i];
+			if (genes.size() < 2) continue;
+			int[] geneArray = BiclusterUtils.toArray(genes);
+			if (kept.containsSuperset(geneArray, rowConditions[i])) continue;
+			if (asr[i] >= delta) {
+				int number = clusterRows.size()+1;
+				clusterRows.put(number, genes);
+				List<Integer> conditions = new ArrayList<>();
+				for (int c: rowConditions[i]) conditions.add(c);
+				clusterCols.put(number, conditions);
+				kept.add(geneArray, rowConditions[i]);
 			}
-			outputInstrument("ACSI finished", rt);
-			ACSITimer += System.currentTimeMillis()-timer;
-			timer = System.currentTimeMillis();
-
-			//Add the new bicluster to the complete list 
-			if(!isSubset(genes,conditions)){
-				if(getASR(genes,conditions) >= delta){
-					clusterRows.put(clusterRows.size()+1, genes);
-					clusterCols.put(clusterCols.size()+1, conditions);
-				}
-			}
-			ASRTimer += System.currentTimeMillis()-timer;
-			outputInstrument("ASR finished", rt);
 		}
+		monitor.showMessage(TaskMonitor.Level.INFO, "Found "+clusterRows.size()+" biclusters");
 
-		int totalRows = 0;
-		for(List<Integer> biclust: clusterRows.values())totalRows+= biclust.size();
-
-		System.out.println("Found "+clusterRows.size()+" clusters");
-		System.out.println("Timing: ASR="+ASRTimer+"ms, ACSI="+ACSITimer+"ms");
-		outputInstrument("Done", rt);
-
-		clusters = new int[totalRows];
-		CyNode rowNodes[] = new CyNode[totalRows];
-		// biclusterMatrix = new Matrix(network,totalRows,nattrs);
-		biclusterMatrix = CyMatrixFactory.makeSmallMatrix(network,totalRows,nattrs);
-
-		int i = 0;
-		clusterNodes = new HashMap<Integer,List<Long>>();
-		clusterAttrs = new HashMap<Integer,List<String>>();
-
-		for(Integer biclust: clusterRows.keySet()){
-			List<Long> nodes = new ArrayList<Long>();
-			for(Integer node: clusterRows.get(biclust)){
-				biclusterMatrix.setRowLabel(i, matrix.getRowLabel(node));
-				rowNodes[i] = matrix.getRowNode(node);
-
-				for(int j = 0; j< nattrs; j++){
-					biclusterMatrix.setValue(i, j,matrix.getValue(node, j));
-				}
-				clusters[i] = biclust;
-				i++;
-				nodes.add(matrix.getRowNode(node).getSUID());
-			}
-			clusterNodes.put(biclust, nodes);
-
-			List<String> attrs = new ArrayList<String>();
-			for(Integer cond:clusterCols.get(biclust)){
-				attrs.add(matrix.getColumnLabel(cond));
-			}
-			clusterAttrs.put(biclust, attrs);
-		}
-		for(int j = 0; j<nattrs;j++){
-			biclusterMatrix.setColumnLabel(j, matrix.getColumnLabel(j));
-		}
-
-		biclusterMatrix.setRowNodes(rowNodes);
-		Integer[] rowOrder;
-		rowOrder = MatrixUtils.indexSort(clusters, clusters.length);
-		return rowOrder;
+		return makeResults();
 	}
 
-	private boolean isSubset(List<Integer> genes, List<Integer> conditions) {
-		boolean subset = false;
-		for(Integer biclust: clusterRows.keySet()){
-			if(clusterRows.get(biclust).containsAll(genes) && 
-					clusterCols.get(biclust).containsAll(conditions)){
-				subset = true;
-				break;
+	/**
+	 * The rise/fall pattern of every row, as bit sets: bit j is the step from column j to
+	 * column j+1.  A missing value counts as 0.
+	 */
+	static class Patterns {
+		final int words;
+		final int steps;
+		final long[][] up, down, flat;
+
+		Patterns(double[][] data, int nattrs) {
+			steps = Math.max(nattrs-1, 0);
+			words = (nattrs+63) >>> 6;
+			up = new long[data.length][words];
+			down = new long[data.length][words];
+			flat = new long[data.length][words];
+			for (int i = 0; i < data.length; i++) {
+				for (int j = 0; j < steps; j++) {
+					double current = Double.isNaN(data[i][j]) ? 0.0 : data[i][j];
+					double next = Double.isNaN(data[i][j+1]) ? 0.0 : data[i][j+1];
+					long bit = 1L << (j & 63);
+					if (current > next) down[i][j >>> 6] |= bit;
+					else if (current < next) up[i][j >>> 6] |= bit;
+					else flat[i][j >>> 6] |= bit;
+				}
 			}
 		}
-		return subset;
+
+		/** The steps where rows i and j rise or fall together */
+		long[] same(int i, int j) {
+			long[] same = new long[words];
+			for (int w = 0; w < words; w++)
+				same[w] = (up[i][w] & up[j][w]) | (down[i][w] & down[j][w]) | (flat[i][w] & flat[j][w]);
+			return same;
+		}
+
+		static int count(long[] bits) {
+			int count = 0;
+			for (long w: bits) count += Long.bitCount(w);
+			return count;
+		}
+
+		static int countBoth(long[] a, long[] b) {
+			int count = 0;
+			for (int w = 0; w < a.length; w++) count += Long.bitCount(a[w] & b[w]);
+			return count;
+		}
+
+		/** The columns at either end of the given steps: bits j and j+1 for each step j */
+		static long[] columns(long[] steps) {
+			long[] columns = new long[steps.length];
+			long carry = 0;
+			for (int w = 0; w < steps.length; w++) {
+				columns[w] = steps[w] | (steps[w] << 1) | carry;
+				carry = steps[w] >>> 63;
+			}
+			return columns;
+		}
+
+		/** True if any of the columns at either end of the steps is in the set of columns */
+		static boolean anyColumn(long[] steps, long[] columns) {
+			long carry = 0;
+			for (int w = 0; w < steps.length; w++) {
+				if (((steps[w] | (steps[w] << 1) | carry) & columns[w]) != 0) return true;
+				carry = steps[w] >>> 63;
+			}
+			return false;
+		}
 	}
-	private double getACSI(int gene_i, List<Integer> genes,
-			List<Integer> conditions) {
-		if (genes.size() <= 2)return 1.0;
-		double acsi = 0.0;
-		int i = genes.indexOf(gene_i);
-		for(int j = i+1; j < genes.size(); j++){
-			for(int k = j+1; k < genes.size(); k++){
-				//acsi += csi.get(gene_i).get(genes.get(j)).get(genes.get(k));
-				acsi += getCSI(gene_i,genes.get(j),genes.get(k));
+
+	/**
+	 * Grow the bicluster for row i.  Only rows after i are added, in order of the number of
+	 * steps they share with it (most first; rows with the same number in row order).
+	 */
+	private void grow(int i, Patterns patterns, List<Integer>[] rowGenes, int[][] rowConditions) {
+		int n = nelements - i - 1;
+		long[][] same = new long[n][];
+		int[] counts = new int[n];
+		int maxCSL = -1;
+		for (int k = 0; k < n; k++) {
+			same[k] = patterns.same(i, i+1+k);
+			counts[k] = Patterns.count(same[k]);
+			maxCSL = Math.max(maxCSL, counts[k]);
+		}
+
+		// Counting sort by count, most first
+		int[] order = new int[n];
+		int[] start = new int[patterns.steps+2];
+		for (int k = 0; k < n; k++) start[patterns.steps - counts[k] + 1]++;
+		for (int c = 1; c < start.length; c++) start[c] += start[c-1];
+		for (int k = 0; k < n; k++) order[start[patterns.steps - counts[k]]++] = k;
+
+		List<Integer> genes = new ArrayList<>();
+		long[] conditions = new long[patterns.words];
+		for (int j = 0; j < nattrs; j++) conditions[j >>> 6] |= 1L << (j & 63);
+		List<long[]> added = new ArrayList<>(); // The steps i shares with each row added
+		long pairCount = 0; // The steps i shares with both rows of each pair of rows added
+		for (int o = 0; o < n; o++) {
+			int k = order[o];
+			if (!Patterns.anyColumn(same[k], conditions)) continue;
+
+			int size = genes.isEmpty() ? 2 : genes.size()+1;
+			long newPairCount = pairCount;
+			double acsi = 1.0;
+			if (size > 2) {
+				for (long[] a: added)
+					newPairCount += Patterns.countBoth(a, same[k]);
+				acsi = acsi(newPairCount, maxCSL, size);
+			}
+			if (acsi >= alpha) {
+				if (genes.isEmpty()) genes.add(i);
+				genes.add(i+1+k);
+				long[] columns = Patterns.columns(same[k]);
+				for (int w = 0; w < conditions.length; w++) conditions[w] &= columns[w];
+				added.add(same[k]);
+				pairCount = newPairCount;
 			}
 		}
+		genes.sort(null);
+		rowGenes[i] = genes;
+		int[] conditionList = new int[nattrs];
+		int nConditions = 0;
+		for (int j = 0; j < nattrs; j++)
+			if ((conditions[j >>> 6] & (1L << (j & 63))) != 0) conditionList[nConditions++] = j;
+		rowConditions[i] = java.util.Arrays.copyOf(conditionList, nConditions);
+	}
+
+	/**
+	 * The average consistency index of a bicluster of the given size (at least 3), from the
+	 * total number of steps that its first row shares with both rows of each pair of the others.
+	 */
+	static double acsi(long pairCount, int maxCSL, int size) {
+		double acsi = (double)pairCount / maxCSL;
 		acsi *= 2;
-		acsi /= ((genes.size()-1)*(genes.size()-2));
+		acsi /= ((double)(size-1)*(size-2));
 		return acsi;
 	}
 
-	private double getASR(List<Integer> genes, List<Integer> conditions) {
-
-		CyMatrix data = CyMatrixFactory.makeSmallMatrix(network,genes.size(),conditions.size());
-		//Matrix data_t = new Matrix(network,conditions.size(),genes.size());
-		for(int i = 0; i < genes.size();i++){
-			for(int j = 0; j < conditions.size();j++){
-				data.setValue(i, j, matrix.getValue(genes.get(i), conditions.get(j)));
-				//data_t.setValue(j, i, matrix.getValue(genes.get(i), conditions.get(j)));
-			}
+	private Integer[] makeResults() {
+		List<Integer> numbers = new ArrayList<>(clusterRows.keySet());
+		numbers.sort(null);
+		List<List<Integer>> rows = new ArrayList<>();
+		List<List<Integer>> cols = new ArrayList<>();
+		int totalRows = 0;
+		int totalCols = 0;
+		clusterNodes = new HashMap<Integer,List<Long>>();
+		clusterAttrs = new HashMap<Integer,List<String>>();
+		for (Integer number: numbers) {
+			List<Integer> genes = clusterRows.get(number);
+			List<Integer> conditions = clusterCols.get(number);
+			rows.add(genes);
+			cols.add(conditions);
+			totalRows += genes.size();
+			totalCols += conditions.size();
+			List<Long> nodes = new ArrayList<Long>();
+			for (Integer node: genes)
+				nodes.add(matrix.getRowNode(node).getSUID());
+			clusterNodes.put(number, nodes);
+			List<String> attrs = new ArrayList<String>();
+			for (Integer cond: conditions)
+				attrs.add(matrix.getColumnLabel(cond));
+			clusterAttrs.put(number, attrs);
 		}
-
-		double asr = 0.0;
-		double asr_g = 0.0;
-		double asr_c = 0.0;
-
-		for(int i = 0; i < genes.size(); i++){
-			for(int j = i+1; j < genes.size(); j++){
-				asr_g += getSpearmansRho(data,i,j);
-			}
+		clusters = new int[totalRows];
+		if (BiclusterUtils.fitsBlockLayout(totalRows, totalCols)) {
+			colClusters = new int[totalCols];
+			biclusterMatrix = BiclusterUtils.blockMatrix(network, matrix, numbers, rows, cols, clusters, colClusters);
+		} else {
+			// Too many biclusters to show each against its own columns
+			colClusters = null;
+			biclusterMatrix = BiclusterUtils.fullMatrix(network, matrix, numbers, rows, clusters);
 		}
-		asr_g /= genes.size()*(genes.size()-1);
-		/*
-		for(int i = 0; i < genes.size(); i++){
-			for(int j = i+1; j < genes.size(); j++){
-				asr_c += conditionRho[conditions.get(i)][conditions.get(j)];
-			}
-		}
-		asr_c /= conditions.size()*(conditions.size()-1);
-
-		asr = 2*Math.max(asr_g, asr_c);
-		*/
-		asr = 2*asr_g;
-		return asr;
-	}
-
-	private Double getSpearmansRho(CyMatrix data, int i, int j) {
-		Double rho = 0.0;
-		double[] rank1 = data.getRank(i);
-		double[] rank2 = data.getRank(j);
-
-
-		if(rank1==null){
-			System.out.println("rank1 is null");
-			return 0.0;
-		}
-		if(rank2==null){
-			System.out.println("rank2 is null");
-			return 0.0;
-		}
-
-		int n = rank1.length;
-
-		double sum_d2 = 0.0;
-		for (int k = 0; i < n; i++) {
-			sum_d2 += Math.pow((rank1[k])-(rank2[k]),2);
-		}
-
-		rho = 1- (6*sum_d2/(n*(n*n-1)));
-		return rho;
-	}
-	private double getCSI(int i, int j, int k){
-		double csi = 0.0;
-		for(int l = 0; l < nattrs-1;l++){
-			if(discrete_matrix[i][l] == discrete_matrix[j][l] && discrete_matrix[i][l] == discrete_matrix[k][l]){
-				csi += 1.0;
-			}
-		}
-		csi /= maxCSL[i];
-
-		return csi;
-	}
-	private void generateCSI() {
-		csi = new ArrayList<Map<Integer,Map<Integer,Double>>>(nelements); 
-
-		for(int i = 0; i < nelements-2; i++){
-			Map<Integer,Map<Integer,Double>> jmap = new HashMap<Integer,Map<Integer,Double>>();
-
-			for(int j = i+1; j < nelements-1; j++){
-				Map<Integer,Double> kmap = new HashMap<Integer,Double>();
-
-				for(int k = j+1; k < nelements; k++){
-					double sum = 0;
-					for(int l = 0; l < nattrs-1;l++){
-						if(discrete_matrix[i][l] == discrete_matrix[j][l] && discrete_matrix[i][l] == discrete_matrix[k][l]){
-							sum += 1.0;
-						}
-					}
-					sum /= maxCSL[i];
-					kmap.put(k, sum);
-				}
-				jmap.put(j, kmap);
-			}
-			csi.add(i,jmap);
-		}
-	}
-
-	private void generateCSL() {
-		csl = new ArrayList<Map<Integer,List<Boolean>>>(nelements);
-		maxCSL = new int[nelements];
-		for(int i = 0; i < nelements; i++){
-			Map<Integer,List<Boolean>> simlistMap = new HashMap<Integer,List<Boolean>>();
-			maxCSL[i] = -1;
-			for(int j = i+1; j < nelements ; j++){
-
-				List<Boolean> simlist = new ArrayList<Boolean>(nattrs-1);
-				int trueCount = 0;
-				for(int k = 0; k < nattrs-1; k++){
-					if(discrete_matrix[i][k] == discrete_matrix[j][k]){
-						simlist.add(true);
-						trueCount++;
-					}
-					else simlist.add(false);
-				}
-				if (trueCount > maxCSL[i])maxCSL[i] = trueCount;
-				simlistMap.put(j, simlist);
-			}
-			csl.add(simlistMap);
-		}
-	}
-
-	private List<Map<Integer, Integer>> generateDag() {
-		List<Map<Integer,Integer>> graph = new ArrayList<Map<Integer,Integer>>();
-
-		for(int i = 0; i < nelements; i++){
-			Map<Integer,Integer> edges = new HashMap<Integer,Integer>();
-			for(int j = i+1; j < nelements ; j++){
-				edges.put(j, Collections.frequency(csl.get(i).get(j), true));
-			}
-			graph.add(edges);
-		}
-		return graph;
-	}
-	private int[][] getDiscreteMatrix() {
-		int M[][] = new int[nelements][nattrs-1];
-		for(int i = 0 ;i < nelements; i++){
-			for(int j = 0; j < nattrs-1; j++){
-				Double current = matrix.getValue(i, j);
-				if (current==null) current = 0.0;
-				Double next = matrix.getValue(i, j+1);
-				if (next==null) next = 0.0;
-
-				if (current > next)M[i][j] = -1;
-				else if(current < next)M[i][j] = 1;
-				else M[i][j] = 0; 
-			}
-		}
-		return M;
-	}
-
-	private List<Integer> getCommonConditions(int i, int k) {
-		Set<Integer> newConds = new HashSet<Integer>();
-		for(int l = 0; l < nattrs-1; l++){
-			if(discrete_matrix[i][l] == discrete_matrix[k][l]){
-				newConds.add(l);
-				newConds.add(l+1);
-			}
-		}
-		return new ArrayList(newConds);
-	}
-
-	public List<Integer> union(List<Integer> a, List<Integer> b){
-		List<Integer> unionList = new ArrayList<Integer>(a);
-
-		/* This saves one traversal through unionList
-		boolean foundI = false;
-		boolean foundK = false;
-		for (Integer value: unionList) {
-			if (value.intValue() == i)
-				foundI = true;
-			else if (value.intValue() == k)
-				foundK = true;
-		}
-		if (!foundI)
-			unionList.add(i);
-		if (!foundK)
-			unionList.add(k);
-		*/
-		unionList.removeAll(b);
-		unionList.addAll(b);
-
-		Collections.sort(unionList);
-		return unionList;
-	}
-
-	public List<Integer> intersection(List<Integer> a, List<Integer> b){
-		List<Integer> intersectionList = new ArrayList<Integer>(a);
-		intersectionList.retainAll(b);
-		return intersectionList;
+		// The rows are already grouped by bicluster, in the order the heat map lists them
+		Integer[] rowOrder = new Integer[clusters.length];
+		for (int row = 0; row < rowOrder.length; row++) rowOrder[row] = row;
+		return rowOrder;
 	}
 
 	public Map<Integer, List<Long>> getClusterNodes(){
@@ -467,10 +300,5 @@ public class RunBicFinder {
 
 	public Map<Integer, List<String>> getClusterAttrs(){
 		return clusterAttrs;
-	}
-
-	private void outputInstrument(String message, Runtime rt) {
-		long usedMB = (rt.totalMemory() - rt.freeMemory()) / 1024 / 1024;
-		System.out.println(message+" memory usage: "+usedMB+"mb");
 	}
 }

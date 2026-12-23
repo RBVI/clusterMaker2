@@ -79,6 +79,9 @@ public class ChengChurchContext {
 		params.add("selectedOnly="+selectedOnly);
 		// params.add("clusterAttributes="+clusterAttributes);
 		params.add("createGroups="+createGroups);
+		params.add("delta="+delta);
+		params.add("alpha="+alpha.getValue());
+		params.add("normalize="+normalize);
 		params.add("bicluster=true");
 		return params;
 	}

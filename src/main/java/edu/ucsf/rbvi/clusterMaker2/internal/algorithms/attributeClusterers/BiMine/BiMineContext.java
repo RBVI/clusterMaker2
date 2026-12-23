@@ -19,6 +19,12 @@ public class BiMineContext {
 	
 	@Tunable(description="Threshold for ASR", gravity=1)
 	public Double alpha = 1.0;
+
+	@Tunable(description="Minimum number of columns in a bicluster", gravity=2,
+	         tooltip="<html>Rows are only combined if they share at least this many columns.<br/>"+
+	                 "Over two columns any two rows are perfectly correlated (or anticorrelated),<br/>"+
+	                 "so smaller values can produce a huge number of candidate biclusters.</html>")
+	public int minColumns = 3;
 	
 	@ContainsTunables
 	public AttributeList attributeList = null;
@@ -65,6 +71,10 @@ public class BiMineContext {
 		params.add("edgeAttribute="+attributeList.getEdgeAttribute());
 		params.add("selectedOnly="+selectedOnly);
 		params.add("createGroups="+createGroups);
+		params.add("delta="+delta.getValue());
+		params.add("alpha="+alpha);
+		params.add("minColumns="+minColumns);
+		params.add("bicluster=true");
 		return params;
 	}
 

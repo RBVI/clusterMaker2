@@ -235,10 +235,9 @@ public class TreeViewModel extends TVModel {
 					String[] splitA = attribute.split("\t");
 					String attrName = splitA[0];
 					int clusterA = Integer.parseInt(splitA[1]);
-					Double val = null;
-					if (clusterA == clusterNumber) {
-						val = ModelUtils.getNumericValue(network, node, attrName);
-					}
+					// Every cell has its value, so each bicluster shows as a block against
+					// the values around it
+					Double val = ModelUtils.getNumericValue(network, node, attrName);
 					if (val == null) {
 						exprData[gene*nExpr + expr] = DataModel.NODATA;
 					} else {
