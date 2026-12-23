@@ -11,6 +11,7 @@
 * **Fuzzifier**: much faster, with the same results. A network with 4,000 nodes took 111 s and now takes 0.25 s; one with 100,000 nodes takes about 3 s. It also needs much less memory, because it only reads the edges.
 * **Fuzzifier**: with "Use only selected nodes", cluster members that aren't selected are now left out of the calculation. Before, they gave wrong distances.
 * **Fuzzifier and fuzzy c-means commands**: the JSON result no longer fails with an error when cluster numbers have gaps.
+* **MCL**: works on large networks, with the same results. It used a dense matrix that needs memory for every pair of nodes, so a network with 30,000 nodes ran out of memory; it now only reads the edges. A network with 30,000 nodes and 120,000 edges takes about 17 s, and one with 100,000 nodes takes about 90 s. Smaller networks are also faster (20,000 nodes: 20 s before, 10 s now). How long MCL takes still depends on how much the matrix fills in: networks without much cluster structure take longer and need more memory.
 * Updated the iText library, which writes PDF files, to 5.5.13.3, and removed the unused commons-io library. Both had known security problems, in parts that clusterMaker2 doesn't use.
 
 ## 2.4.0

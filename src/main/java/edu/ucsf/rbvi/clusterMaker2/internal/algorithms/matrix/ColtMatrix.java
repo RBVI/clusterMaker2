@@ -508,13 +508,17 @@ public class ColtMatrix implements Matrix {
 	 * Adjust the diagonals
 	 */
 	public void adjustDiagonals() {
-		for (int row = 0; row < nRows; row++ ) {
-			double max = 0.0;
-			for (int col = 0; col < nColumns; col++ ) {
-				if (data.get(row,col) > max) max = data.get(row,col);
+		// Set each diagonal to the largest value in its row, or 0.  Only the cells that were set
+		// can be larger than 0, so we don't need to look at the others.
+		double[] max = new double[nRows];
+		data.forEachNonZero((row, col, value) -> {
+			synchronized (max) {
+				if (value > max[row]) max[row] = value;
 			}
-			data.setQuick(row, row, max);
-		}
+			return value; // Unchanged
+		});
+		for (int row = 0; row < nRows; row++ )
+			data.setQuick(row, row, max[row]);
 	}
 
 	/**

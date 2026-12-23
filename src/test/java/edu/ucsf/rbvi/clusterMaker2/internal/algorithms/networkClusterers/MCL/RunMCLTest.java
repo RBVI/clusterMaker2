@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
+import org.cytoscape.model.CyEdge;
 import org.cytoscape.model.CyNetwork;
 import org.cytoscape.model.CyNode;
 import org.cytoscape.model.NetworkTestSupport;
@@ -17,6 +18,7 @@ import org.cytoscape.work.TaskMonitor;
 import org.junit.Test;
 
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.NodeCluster;
+import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.edgeConverters.NoneConverter;
 import edu.ucsf.rbvi.clusterMaker2.internal.algorithms.matrix.CyMatrixFactory;
 import edu.ucsf.rbvi.clusterMaker2.internal.api.CyMatrix;
 
@@ -96,6 +98,33 @@ public class RunMCLTest {
 		RunMCL mcl = mcl(matrix(example()), 0);
 		doAnswer(call -> { mcl.cancel(); return null; }).when(monitor).setStatusMessage(anyString());
 		assertNull(mcl.run(network, monitor));
+	}
+
+	// The sparse matrix that MCLCluster uses gives exactly the same clusters as a dense one
+	@Test
+	public void sparseMatrixMatchesDenseMatrix() {
+		int size = 300;
+		Random random = new Random(2);
+		network.getDefaultEdgeTable().createColumn("weight", Double.class, false);
+		List<CyNode> nodes = new ArrayList<>();
+		for (int i = 0; i < size; i++)
+			nodes.add(network.addNode());
+		for (int i = 0; i < 4*size; i++) {
+			// Mostly within groups of 10, and some nodes don't have any edges
+			int a = random.nextInt(size - 10);
+			int b = random.nextInt(4) > 0 ? a/10*10 + random.nextInt(10) : random.nextInt(size - 10);
+			CyEdge edge = network.addEdge(nodes.get(a), nodes.get(b), false);
+			network.getRow(edge).set("weight", 0.1 + random.nextDouble());
+		}
+		String expected = null;
+		for (boolean sparse: new boolean[] {false, true}) {
+			CyMatrix matrix = CyMatrixFactory.makeLargeMatrix(network, "weight", false, new NoneConverter(),
+			                                                  true, Double.MIN_VALUE, sparse);
+			matrix.adjustDiagonals();
+			String result = clusters(matrix, 0);
+			if (expected == null) expected = result;
+			else assertEquals(expected, result);
+		}
 	}
 
 	// Follow the definition of MCL step by step, using dense matrices
