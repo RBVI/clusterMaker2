@@ -1,6 +1,6 @@
 # clusterMaker2 release notes
 
-## 2.4.1
+## 2.5.0
 
 * **Biclustering is back**, with four algorithms: Cheng & Church, BiMine, BicFinder and the new spectral biclustering. The first three had been turned off since 2017 because they were too slow; they are now much faster and give correct results.
   * **Spectral biclustering** (new, after Kluger et al., 2003) divides the nodes into groups and the columns into groups, so that each pair forms a bicluster. Its results match scikit-learn's. It handles 20,000 nodes and 50 columns in about 3 s.
