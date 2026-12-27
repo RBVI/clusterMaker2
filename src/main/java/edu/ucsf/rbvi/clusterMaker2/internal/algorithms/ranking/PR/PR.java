@@ -137,7 +137,8 @@ public class PR extends AbstractTask implements Rank, ObservableTask {
         }
 
         for (PREdge edge: graph.getOutEdges(node)) {
-          edge.setScore(edge.getScore()/sum);
+          // Without any weight to go by, all of the edges are equally likely
+          edge.setScore(sum > 0 ? edge.getScore()/sum : 1.0d/graph.outDegree(node));
         }
       }
     }
@@ -169,16 +170,18 @@ public class PR extends AbstractTask implements Rank, ObservableTask {
         for (CyEdge edge : edgeList) {
             PRNode sourceNode = idToNode.get(edge.getSource().getSUID());
             PRNode targetNode = idToNode.get(edge.getTarget().getSUID());
-            PREdge prEdge = new PREdge(edge);
-            if (edgeMap != null)
-              insertEdgeScore(prEdge, edgeMap.get(edge));
-            else
-              prEdge.setScore(0.0d);
-            if (edge.isDirected())
-              graph.addEdge(prEdge, new Pair<>(sourceNode, targetNode), EdgeType.DIRECTED);
-            else
-              graph.addEdge(prEdge, new Pair<>(sourceNode, targetNode), EdgeType.UNDIRECTED);
+            double score = edgeMap == null ? 1.0d : getEdgeScore(edgeMap.get(edge));
+            addEdge(edge, score, sourceNode, targetNode);
+            // An undirected edge can be followed both ways, with a different probability each way
+            if (!edge.isDirected() && sourceNode != targetNode)
+              addEdge(edge, score, targetNode, sourceNode);
         }
+    }
+
+    private void addEdge(CyEdge edge, double score, PRNode sourceNode, PRNode targetNode) {
+        PREdge prEdge = new PREdge(edge);
+        prEdge.setScore(score);
+        graph.addEdge(prEdge, new Pair<>(sourceNode, targetNode), EdgeType.DIRECTED);
     }
 
     private void addNodes() {
@@ -201,14 +204,14 @@ public class PR extends AbstractTask implements Rank, ObservableTask {
     }
 
 
-    private void insertEdgeScore(PREdge prEdge, double[] edgeAttrValues) {
+    private double getEdgeScore(double[] edgeAttrValues) {
         double totalEdgeScore = 0.0d;
 
 				for (double value: edgeAttrValues) {
 					totalEdgeScore += value;
 				}
 
-        prEdge.setScore(totalEdgeScore);
+        return totalEdgeScore;
     }
 
     private Function<PREdge, Double> transformEdge() {
