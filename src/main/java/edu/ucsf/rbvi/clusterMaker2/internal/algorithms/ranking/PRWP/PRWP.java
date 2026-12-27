@@ -104,8 +104,8 @@ public class PRWP extends AbstractTask implements Rank, ObservableTask {
         //  normalizeNodes();
 
         // Normalize the scores based on the source node
-        if (edgeAttributes.size() > 0 && !edgeAttributes.get(0).equals(ModelUtils.NONEATTRIBUTE))
-          normalizeEdges();
+        normalizeNodes();
+        normalizeEdges();
 
         taskMonitor.showMessage(TaskMonitor.Level.INFO, "Calculating PageRank scores");
         PageRankWithPriors<PRNode, PREdge> pageRank = performPageRank();
@@ -139,6 +139,10 @@ public class PRWP extends AbstractTask implements Rank, ObservableTask {
         sum += node.getScore();
       }
 
+      if (sum == 0) return;
+
+      // The priors have to add up to 1: the scores of nodes without outgoing edges are
+      // shared out by prior in each iteration, and would otherwise grow without limit
       for (PRNode node: graph.getVertices()) {
         node.setScore(node.getScore()/sum);
       }
@@ -155,7 +159,8 @@ public class PRWP extends AbstractTask implements Rank, ObservableTask {
         }
 
         for (PREdge edge: graph.getOutEdges(node)) {
-          edge.setScore(edge.getScore()/sum);
+          // Without any weight to go by, all of the edges are equally likely
+          edge.setScore(sum > 0 ? edge.getScore()/sum : 1.0d/graph.outDegree(node));
         }
       }
     }
@@ -191,7 +196,7 @@ public class PRWP extends AbstractTask implements Rank, ObservableTask {
             if (edgeMap != null)
               insertEdgeScore(prEdge, edgeMap.get(edge));
             else
-              prEdge.setScore(0.0d);
+              prEdge.setScore(1.0d);
             graph.addEdge(prEdge, new Pair<>(sourceNode, targetNode), EdgeType.DIRECTED);
         }
     }
